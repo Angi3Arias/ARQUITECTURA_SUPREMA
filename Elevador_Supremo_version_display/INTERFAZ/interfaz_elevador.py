@@ -31,41 +31,102 @@ except ImportError:
     HAS_SERIAL = False
 
 
-# ===================== PALETA LIMPIA ESTILO SIMULADOR =====================
-PAL = {
-    "bg_root":     "#111622",
-    "bg_header":   "#171f31",
-    "bg_panel":    "#182032",
-    "bg_card":     "#121929",
-    "bg_canvas":   "#0f1420",
-    "bg_shaft":    "#141c2d",
-    "bg_log":      "#0c111d",
-    "border":      "#263350",
-    "grid":        "#1e2a44",
-    "cable":       "#475675",
-    "txt_main":    "#f1f5fc",
-    "txt_title":   "#9ec1ff",
-    "txt_sub":     "#8fa3c7",
-    "txt_soft":    "#c8d3ea",
-    "txt_dim":     "#667896",
-    "btn_bg":      "#243047",
-    "btn_hover":   "#334463",
-    "btn_blue":    "#2b4c7e",
-    "btn_green":   "#1f6f43",
-    "btn_red":     "#9e2a2b",
-    "btn_emg":     "#c91818",
-    "btn_amber":   "#a85e1a",
-    "cab_body":    "#d7e0ed",
-    "cab_door":    "#64748f",
-    "cab_door_bd": "#44526b",
-    "cab_lit":     "#ffe89e",
-    "cab_border":  "#b8c4d9",
-    "green":       "#22ee44",
-    "yellow":      "#ffd000",
-    "red":         "#ff3b30",
-    "cyan":        "#4cc9f0",
-    "orange":      "#ffb300",
+# ===================== PALETA PERSONALIZADA (MODO NOCHE / MODO DIA) =====================
+# Paleta base: ["#0a0908", "#49111c", "#f2f4f3", "#a9927d", "#5e503f"]
+THEMES = {
+    "night": {
+        "bg_root":     "#1b1714",   # Carbon calido medio (menos negro)
+        "bg_header":   "#5c1826",   # Vino borgoña luminoso
+        "bg_panel":    "#241f1b",   # Panel cafe-carbon claro
+        "bg_card":     "#2e2823",   # Tarjeta bronce oscuro
+        "bg_canvas":   "#1f1b17",   # Fondo torre legible
+        "bg_shaft":    "#2a241f",   # Interior de pozo bien distinguible
+        "bg_log":      "#181411",   # Consola
+        "border":      "#7a6855",   # Borde bronce visible
+        "grid":        "#b8a18c",   # Trazado de pisos (arena luminosa)
+        "grid_shaft":  "#73624f",   # Trazado dentro de pozos
+        "floor_alt":   "#25201c",   # Banda alternada por piso
+        "cable":       "#b8a18c",
+        "txt_main":    "#f2f4f3",   # Marfil brillante
+        "txt_title":   "#d6c0ab",   # Arena clara muy legible
+        "txt_sub":     "#cbb59f",
+        "txt_soft":    "#ebe5df",
+        "txt_dim":     "#a6937f",
+        "txt_header":  "#f2f4f3",
+        "btn_bg":      "#6b5c49",   # Botones bronce medio
+        "btn_hover":   "#82705a",
+        "btn_blue":    "#6e2030",   # Acento vino bien visible
+        "btn_blue_hi": "#8a2b3e",
+        "btn_green":   "#2a7d4d",
+        "btn_red":     "#91242e",
+        "btn_emg":     "#c7242c",
+        "btn_amber":   "#a6682e",
+        "cab_body":    "#f2f4f3",
+        "cab_door":    "#b8a18c",
+        "cab_door_bd": "#5e503f",
+        "cab_lit":     "#ffe89e",
+        "cab_border":  "#d6c0ab",
+        "cab_txt":     "#0a0908",
+        "lane_bg":     "#29231e",
+        "lane_pill":   "#362e28",
+        "lane_next":   "#6e2030",
+        "stage_act":   "#6e2030",
+        "bar_bg":      "#29231e",
+        "bar_fill":    "#b8a18c",
+        "green":       "#3be07e",
+        "yellow":      "#ffd43b",
+        "red":         "#ff5c5c",
+        "cyan":        "#5cd6ff",
+        "orange":      "#ffbc36",
+    },
+    "day": {
+        "bg_root":     "#f5f1ec",   # Crema pastel muy suave
+        "bg_header":   "#7a3b47",   # Vino rosado pastel
+        "bg_panel":    "#faf8f5",   # Marfil luminoso
+        "bg_card":     "#f2ece4",   # Arena pastel
+        "bg_canvas":   "#fcfbf9",   # Blanco calido pastel
+        "bg_shaft":    "#efe8df",   # Pozo beige pastel
+        "bg_log":      "#ffffff",   # Consola blanca limpia
+        "border":      "#d1c1b0",   # Taupe pastel
+        "grid":        "#b59f89",   # Trazado de pisos pastel nitido
+        "grid_shaft":  "#d4c5b5",   # Trazado pastel dentro de pozos
+        "floor_alt":   "#f5f0e9",   # Banda alternada pastel
+        "cable":       "#8a7764",
+        "txt_main":    "#2b2420",   # Carbon calido suave
+        "txt_title":   "#7a3b47",   # Vino pastel
+        "txt_sub":     "#7a6a5a",   # Cafe suave
+        "txt_soft":    "#3d332c",
+        "txt_dim":     "#9c8b79",
+        "txt_header":  "#faf8f5",
+        "btn_bg":      "#8a7764",   # Bronce pastel
+        "btn_hover":   "#a18d79",
+        "btn_blue":    "#7a3b47",   # Vino pastel
+        "btn_blue_hi": "#944c5a",
+        "btn_green":   "#4e8f6b",   # Verde salvia pastel
+        "btn_red":     "#b3525b",   # Coral vino pastel
+        "btn_emg":     "#c94a53",   # Rojo emergencia pastel
+        "btn_amber":   "#c2844c",   # Durazno ambar pastel
+        "cab_body":    "#faf8f5",
+        "cab_door":    "#c7b5a3",
+        "cab_door_bd": "#8a7764",
+        "cab_lit":     "#ffeb99",
+        "cab_border":  "#7a3b47",
+        "cab_txt":     "#2b2420",
+        "lane_bg":     "#efe8df",
+        "lane_pill":   "#faf8f5",
+        "lane_next":   "#7a3b47",
+        "stage_act":   "#7a3b47",
+        "bar_bg":      "#e8dfd4",
+        "bar_fill":    "#a9927d",
+        "green":       "#3b8c5c",
+        "yellow":      "#c49321",
+        "red":         "#c44550",
+        "cyan":        "#2d8ca8",
+        "orange":      "#c97a2b",
+    },
 }
+
+PAL = dict(THEMES["night"])
 
 
 def ring_tone(kind: str, rank: int, total: int):
@@ -138,6 +199,8 @@ class InterfazElevadorApp:
         self.root.configure(bg=PAL["bg_root"])
 
         # Conexion y modo
+        self.theme_name = "night"
+        self._theme_widgets = []
         self.ser = None
         self.connected = False
         self.mode_var = tk.StringVar(value="SIMULACION")
@@ -196,10 +259,14 @@ class InterfazElevadorApp:
             "summary": "En espera de la primera llamada de pasillo...",
         }
 
-        # Motor local de simulacion
+        # Motor local de simulacion y estado del teclado 4x4
         self.sim_elevs = [SimElevator(1, 1), SimElevator(2, 6), SimElevator(3, 12)]
         self.sim_wait_queue: list[int] = []
         self.sim_active_idx = 0
+        self.kp_mode = 0          # 0=normal/destino | 1=A (Sel.Piso) | 2=espera SUBIR/BAJAR
+        self.kp_buf = ""
+        self.kp_floor = 0
+        self._port_map: dict[str, str] = {}
 
         # Firmas para redibujado eficiente
         self._last_bld_sig = None
@@ -210,7 +277,7 @@ class InterfazElevadorApp:
         self._build_ui()
         self._refresh_ports()
         self._sync_spinbox_limits()
-        self._log_uart("Listo en modo SIMULACIÓN. Conecta un puerto COM en la pestaña 'Control / PIC' para enlazar con Proteus o PIC18F4550.")
+        self._log_uart("Listo en modo SIMULACIÓN. Ve a la pestaña 'Conexión PIC' para enlazar tu CH340 o Proteus.")
         self._log_flow("info", "Sistema listo (12 pisos, 3 elevadores, LOOK colectivo).")
         self._apply_responsive_layout(980, 660)
         self._draw_all_initial()
@@ -263,7 +330,7 @@ class InterfazElevadorApp:
 
         self.lbl_title = tk.Label(
             self.top_bar, text="▲▼ ELEVADOR SUPREMO", font=("Segoe UI", 12, "bold"),
-            fg=PAL["txt_main"], bg=PAL["bg_header"]
+            fg=PAL["txt_header"], bg=PAL["bg_header"]
         )
         self.lbl_title.pack(side="left", padx=(12, 6))
 
@@ -273,45 +340,53 @@ class InterfazElevadorApp:
 
         self.btn_pin = tk.Button(
             ctrl, text="📌", command=self._toggle_pin, width=3,
-            bg=PAL["btn_bg"], fg=PAL["txt_sub"], activebackground=PAL["btn_hover"],
+            bg=PAL["btn_bg"], fg="#f2f4f3", activebackground=PAL["btn_hover"],
             activeforeground="#fff", relief="flat", font=("Segoe UI", 9),
             pady=2, cursor="hand2"
         )
         self.btn_pin.pack(side="right", padx=(4, 0))
 
+        self.btn_theme = tk.Button(
+            ctrl, text="☀ Día", command=self._toggle_theme,
+            bg=PAL["btn_bg"], fg="#f2f4f3", activebackground=PAL["btn_hover"],
+            activeforeground="#fff", relief="flat", font=("Segoe UI", 8, "bold"),
+            padx=7, pady=3, cursor="hand2"
+        )
+        self.btn_theme.pack(side="right", padx=(4, 0))
+
         tk.Button(
             ctrl, text="⟲", command=self._reset_system, width=3,
-            bg=PAL["btn_bg"], fg=PAL["txt_main"], activebackground=PAL["btn_hover"],
+            bg=PAL["btn_bg"], fg="#f2f4f3", activebackground=PAL["btn_hover"],
             activeforeground="#fff", relief="flat", font=("Segoe UI", 9, "bold"),
             pady=2, cursor="hand2"
         ).pack(side="right", padx=(4, 0))
 
         self.lbl_conn_pill = tk.Label(
             ctrl, text="● SIM", font=("Consolas", 8, "bold"),
-            fg=PAL["yellow"], bg="#2b2714", padx=7, pady=3, cursor="hand2"
+            fg=PAL["yellow"], bg="#2b2216", padx=7, pady=3, cursor="hand2"
         )
         self.lbl_conn_pill.pack(side="right", padx=(6, 0))
-        self.lbl_conn_pill.bind("<Button-1>", lambda _e: self.notebook.select(2))
+        self.lbl_conn_pill.bind("<Button-1>", lambda _e: self.notebook.select(3))
 
         # Control unico de pisos (N = 4..20)
         tk.Button(
             ctrl, text="+", command=lambda: self._step_floors(1), width=2,
-            bg=PAL["btn_bg"], fg="#fff", relief="flat", font=("Segoe UI", 9, "bold"),
+            bg=PAL["btn_bg"], fg="#f2f4f3", relief="flat", font=("Segoe UI", 9, "bold"),
             cursor="hand2"
         ).pack(side="right")
         self.lbl_n_top = tk.Label(
-            ctrl, text="12", font=("Consolas", 10, "bold"), fg="#fff", bg=PAL["bg_log"],
+            ctrl, text="12", font=("Consolas", 10, "bold"), fg="#f2f4f3", bg="#0a0908",
             width=3, highlightbackground=PAL["border"], highlightthickness=1
         )
         self.lbl_n_top.pack(side="right", padx=2)
         tk.Button(
             ctrl, text="−", command=lambda: self._step_floors(-1), width=2,
-            bg=PAL["btn_bg"], fg="#fff", relief="flat", font=("Segoe UI", 9, "bold"),
+            bg=PAL["btn_bg"], fg="#f2f4f3", relief="flat", font=("Segoe UI", 9, "bold"),
             cursor="hand2"
         ).pack(side="right")
         self.lbl_pisos_txt = tk.Label(
             ctrl, text="Pisos:", font=("Segoe UI", 8, "bold"),
-            fg=PAL["txt_sub"], bg=PAL["bg_header"]
+            fg="#f2f4f3", bg=PAL["bg_header"]
         )
         self.lbl_pisos_txt.pack(side="right", padx=(0, 4))
 
@@ -443,9 +518,9 @@ class InterfazElevadorApp:
         self.algo_rules_box.tag_configure("e_open", foreground="#ffd000")
         self.algo_rules_box.tag_configure("e_idle", foreground="#8fa3c7")
 
-        # ---- PESTAÑA 3: CONTROL Y CONEXION PIC (CON SCROLL AUTOMATICO) ----
+        # ---- PESTAÑA 3: TECLADO 4x4 Y CONTROL (CON SCROLL AUTOMATICO) ----
         tab_c_outer = tk.Frame(self.notebook, bg=PAL["bg_panel"])
-        self.notebook.add(tab_c_outer, text="  Control / PIC  ")
+        self.notebook.add(tab_c_outer, text="  Teclado  ")
 
         self.ctl_canvas = tk.Canvas(tab_c_outer, bg=PAL["bg_panel"], highlightthickness=0, bd=0)
         self.ctl_scroll = ttk.Scrollbar(tab_c_outer, orient="vertical", command=self.ctl_canvas.yview)
@@ -469,48 +544,8 @@ class InterfazElevadorApp:
             lambda e: (self.ctl_canvas.itemconfig(self._ctl_win_id, width=e.width), _sync_ctl_scroll())
         )
 
-        # Tarjeta: Conexion PIC18F4550
-        c_uart = self._make_card(tab_c, "CONEXIÓN PIC18F4550 (UART 9600)")
-        row_m = tk.Frame(c_uart, bg=PAL["bg_card"])
-        row_m.pack(fill="x", pady=(0, 6))
-        tk.Label(row_m, text="Modo:", font=("Segoe UI", 8, "bold"),
-                 fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(side="left")
-        mode_cb = ttk.Combobox(
-            row_m, textvariable=self.mode_var, state="readonly", width=15,
-            values=["SIMULACION", "PIC UART (COM)"], style="Sim.TCombobox"
-        )
-        mode_cb.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        mode_cb.bind("<<ComboboxSelected>>", self._on_mode_change)
-
-        row_p = tk.Frame(c_uart, bg=PAL["bg_card"])
-        row_p.pack(fill="x", pady=(0, 6))
-        tk.Label(row_p, text="COM:", font=("Segoe UI", 8, "bold"),
-                 fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(side="left")
-        self.cb_port = ttk.Combobox(row_p, textvariable=self.port_var, state="readonly",
-                                    width=11, style="Sim.TCombobox")
-        self.cb_port.pack(side="left", fill="x", expand=True, padx=6)
-        tk.Button(row_p, text="↻", command=self._refresh_ports, width=3,
-                  bg=PAL["btn_bg"], fg="#fff", relief="flat", font=("Segoe UI", 9, "bold"),
-                  cursor="hand2").pack(side="right")
-
-        self.btn_connect = tk.Button(
-            c_uart, text="CONECTAR PIC (9600 bps)", command=self._toggle_connect,
-            bg=PAL["btn_blue"], fg="#fff", activebackground="#3d6cb0", activeforeground="#fff",
-            font=("Segoe UI", 8, "bold"), relief="flat", pady=5, cursor="hand2"
-        )
-        self.btn_connect.pack(fill="x")
-
-        if not HAS_SERIAL:
-            warn = tk.Frame(c_uart, bg=PAL["bg_log"], highlightbackground=PAL["border"], highlightthickness=1)
-            warn.pack(fill="x", pady=(6, 0))
-            tk.Label(warn, text="pyserial no instalado", font=("Segoe UI", 8),
-                     fg=PAL["orange"], bg=PAL["bg_log"]).pack(side="left", padx=6, pady=3)
-            tk.Button(warn, text="Instalar", command=self._install_pyserial,
-                      bg=PAL["bg_log"], fg=PAL["cyan"], relief="flat",
-                      font=("Segoe UI", 8, "bold", "underline"), cursor="hand2").pack(side="right", padx=6)
-
-        # Tarjeta: LCD Espejo compacto
-        c_lcd = self._make_card(tab_c, "LCD 16x2 (ESPEJO)")
+        # Tarjeta: LCD Espejo 16x2
+        c_lcd = self._make_card(tab_c, "LCD 16x2 (ESPEJO EN VIVO)")
         lcd_scr = tk.Frame(c_lcd, bg="#9be04a", padx=8, pady=5,
                            highlightbackground="#1f6f3d", highlightthickness=2)
         lcd_scr.pack(fill="x")
@@ -521,8 +556,47 @@ class InterfazElevadorApp:
                                  fg="#152b07", bg="#9be04a", anchor="w")
         self.lbl_lcd2.pack(fill="x")
 
-        # Tarjeta: Controles de peticion
-        c_ctl = self._make_card(tab_c, "PETICIONES Y PUERTAS")
+        # Tarjeta: Botones de pasillo (RB4 / RB3) + Teclado 4x4 completo
+        c_kp = self._make_card(tab_c, "TECLADO 4x4 Y BOTONES DE PASILLO")
+
+        row_phys = tk.Frame(c_kp, bg=PAL["bg_card"])
+        row_phys.pack(fill="x", pady=(0, 6))
+        tk.Button(
+            row_phys, text="▲ SUBIR (RB4)", command=lambda: self._press_hall_btn("U"),
+            bg=PAL["btn_green"], fg="#fff", activebackground="#278a53", activeforeground="#fff",
+            font=("Segoe UI", 8, "bold"), relief="flat", pady=6, cursor="hand2"
+        ).pack(side="left", expand=True, fill="x", padx=(0, 4))
+        tk.Button(
+            row_phys, text="▼ BAJAR (RB3)", command=lambda: self._press_hall_btn("D"),
+            bg=PAL["btn_red"], fg="#fff", activebackground="#ba3435", activeforeground="#fff",
+            font=("Segoe UI", 8, "bold"), relief="flat", pady=6, cursor="hand2"
+        ).pack(side="left", expand=True, fill="x")
+
+        kp_grid = tk.Frame(c_kp, bg=PAL["bg_card"])
+        kp_grid.pack(fill="x", pady=(0, 4))
+        kp_layout = [
+            [("1", "1", PAL["btn_bg"]), ("2", "2", PAL["btn_bg"]), ("3", "3", PAL["btn_bg"]), ("A\nSel.Piso", "A", PAL["btn_blue"])],
+            [("4", "4", PAL["btn_bg"]), ("5", "5", PAL["btn_bg"]), ("6", "6", PAL["btn_bg"]), ("B\nAbrir",    "B", PAL["btn_blue"])],
+            [("7", "7", PAL["btn_bg"]), ("8", "8", PAL["btn_bg"]), ("9", "9", PAL["btn_bg"]), ("C\nCerrar",   "C", PAL["btn_blue"])],
+            [("*\nEMERG.", "*", PAL["btn_emg"]), ("0", "0", PAL["btn_bg"]), ("#\nOK", "#", PAL["btn_green"]), ("D\nBorrar", "D", PAL["btn_amber"])],
+        ]
+        for r_idx, row_keys in enumerate(kp_layout):
+            kp_grid.rowconfigure(r_idx, weight=1)
+            for c_idx, (lbl, key_val, bg_col) in enumerate(row_keys):
+                kp_grid.columnconfigure(c_idx, weight=1, uniform="kp")
+                tk.Button(
+                    kp_grid, text=lbl, command=lambda k=key_val: self._send_key(k),
+                    bg=bg_col, fg="#ffffff", activebackground=PAL["btn_hover"], activeforeground="#fff",
+                    font=("Segoe UI", 8, "bold"), relief="flat", height=2, cursor="hand2"
+                ).grid(row=r_idx, column=c_idx, sticky="nsew", padx=2, pady=2)
+
+        tk.Label(
+            c_kp, text="Flujo: A → piso → # → SUBIR/BAJAR  |  Puerta abierta: piso → #",
+            font=("Segoe UI", 7), fg=PAL["txt_sub"], bg=PAL["bg_card"]
+        ).pack(anchor="w", pady=(2, 0))
+
+        # Tarjeta: Accesos rapidos de prueba
+        c_ctl = self._make_card(tab_c, "ACCESOS RÁPIDOS")
         row_h = tk.Frame(c_ctl, bg=PAL["bg_card"])
         row_h.pack(fill="x", pady=(0, 5))
         tk.Label(row_h, text="Piso:", font=("Segoe UI", 8, "bold"),
@@ -555,26 +629,8 @@ class InterfazElevadorApp:
         )
         self.sp_dest.pack(side="left", padx=(4, 6))
         tk.Button(
-            row_d, text="● ENCOLAR DESTINO (#)", command=self._send_cabin_dest,
+            row_d, text="● ENCOLAR DESTINO", command=self._send_cabin_dest,
             bg="#1a6a85", fg="#fff", font=("Segoe UI", 8, "bold"),
-            relief="flat", pady=4, cursor="hand2"
-        ).pack(side="left", expand=True, fill="x")
-
-        row_b = tk.Frame(c_ctl, bg=PAL["bg_card"])
-        row_b.pack(fill="x", pady=(0, 5))
-        tk.Button(
-            row_b, text="Abrir (B)", command=lambda: self._send_key("B"),
-            bg=PAL["btn_blue"], fg="#fff", font=("Segoe UI", 8, "bold"),
-            relief="flat", pady=4, cursor="hand2"
-        ).pack(side="left", expand=True, fill="x", padx=(0, 4))
-        tk.Button(
-            row_b, text="Cerrar (C)", command=lambda: self._send_key("C"),
-            bg=PAL["btn_amber"], fg="#fff", font=("Segoe UI", 8, "bold"),
-            relief="flat", pady=4, cursor="hand2"
-        ).pack(side="left", expand=True, fill="x", padx=(0, 4))
-        tk.Button(
-            row_b, text="EMERG (*)", command=lambda: self._send_key("*"),
-            bg=PAL["btn_emg"], fg="#fff", font=("Segoe UI", 8, "bold"),
             relief="flat", pady=4, cursor="hand2"
         ).pack(side="left", expand=True, fill="x")
 
@@ -584,11 +640,103 @@ class InterfazElevadorApp:
             font=("Segoe UI", 8, "bold"), relief="flat", pady=4, cursor="hand2"
         ).pack(fill="x")
 
+        # ---- PESTAÑA 4: CONEXION PIC (SECCION DEDICADA Y CLARA) ----
+        tab_p_outer = tk.Frame(self.notebook, bg=PAL["bg_panel"])
+        self.notebook.add(tab_p_outer, text="  Conexión PIC  ")
+
+        self.pic_canvas = tk.Canvas(tab_p_outer, bg=PAL["bg_panel"], highlightthickness=0, bd=0)
+        self.pic_scroll = ttk.Scrollbar(tab_p_outer, orient="vertical", command=self.pic_canvas.yview)
+        self.pic_canvas.configure(yscrollcommand=self.pic_scroll.set)
+        self.pic_canvas.pack(side="left", fill="both", expand=True)
+
+        tab_p = tk.Frame(self.pic_canvas, bg=PAL["bg_panel"])
+        self._pic_win_id = self.pic_canvas.create_window((0, 0), window=tab_p, anchor="nw")
+
+        def _sync_pic_scroll(_e=None):
+            self.pic_canvas.configure(scrollregion=self.pic_canvas.bbox("all"))
+            if tab_p.winfo_reqheight() > self.pic_canvas.winfo_height() + 2:
+                if not self.pic_scroll.winfo_ismapped():
+                    self.pic_scroll.pack(side="right", fill="y")
+            elif self.pic_scroll.winfo_ismapped():
+                self.pic_scroll.pack_forget()
+
+        tab_p.bind("<Configure>", _sync_pic_scroll)
+        self.pic_canvas.bind(
+            "<Configure>",
+            lambda e: (self.pic_canvas.itemconfig(self._pic_win_id, width=e.width), _sync_pic_scroll())
+        )
+
+        # Tarjeta: Estado y enlace UART
+        c_uart = self._make_card(tab_p, "CONEXIÓN CON PIC18F4550 (UART 9600 bps)")
+
+        self.lbl_conn_banner = tk.Label(
+            c_uart, text="● MODO SIMULACIÓN LOCAL (Sin hardware conectado)",
+            font=("Segoe UI", 8, "bold"), fg=PAL["yellow"], bg="#242112",
+            padx=8, pady=6, anchor="w"
+        )
+        self.lbl_conn_banner.pack(fill="x", pady=(0, 8))
+
+        tk.Label(c_uart, text="1. Selecciona el puerto COM de tu CH340 (físico) o COM2 (Proteus):",
+                 font=("Segoe UI", 8), fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(anchor="w", pady=(0, 4))
+
+        row_p = tk.Frame(c_uart, bg=PAL["bg_card"])
+        row_p.pack(fill="x", pady=(0, 8))
+        self.cb_port = ttk.Combobox(row_p, textvariable=self.port_var, state="readonly",
+                                    width=22, style="Sim.TCombobox")
+        self.cb_port.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Button(
+            row_p, text="Actualizar", command=self._refresh_ports,
+            bg=PAL["btn_bg"], fg="#fff", activebackground=PAL["btn_hover"], activeforeground="#fff",
+            relief="flat", font=("Segoe UI", 8, "bold"), padx=8, pady=3, cursor="hand2"
+        ).pack(side="right")
+
+        tk.Label(c_uart, text="2. Conecta para sincronizar en vivo:",
+                 font=("Segoe UI", 8), fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(anchor="w", pady=(0, 4))
+
+        self.btn_connect = tk.Button(
+            c_uart, text="CONECTAR AL PIC (9600 bps)", command=self._toggle_connect,
+            bg=PAL["btn_green"], fg="#fff", activebackground="#278a53", activeforeground="#fff",
+            font=("Segoe UI", 9, "bold"), relief="flat", pady=7, cursor="hand2"
+        )
+        self.btn_connect.pack(fill="x", pady=(0, 5))
+
+        tk.Button(
+            c_uart, text="Volver a Modo Simulación Local (sin PIC)", command=self._use_sim_mode,
+            bg=PAL["btn_bg"], fg=PAL["txt_soft"], activebackground=PAL["btn_hover"], activeforeground="#fff",
+            font=("Segoe UI", 8), relief="flat", pady=4, cursor="hand2"
+        ).pack(fill="x")
+
+        if not HAS_SERIAL:
+            warn = tk.Frame(c_uart, bg=PAL["bg_log"], highlightbackground=PAL["border"], highlightthickness=1)
+            warn.pack(fill="x", pady=(6, 0))
+            tk.Label(warn, text="pyserial no instalado", font=("Segoe UI", 8),
+                     fg=PAL["orange"], bg=PAL["bg_log"]).pack(side="left", padx=6, pady=3)
+            tk.Button(warn, text="Instalar", command=self._install_pyserial,
+                      bg=PAL["bg_log"], fg=PAL["cyan"], relief="flat",
+                      font=("Segoe UI", 8, "bold", "underline"), cursor="hand2").pack(side="right", padx=6)
+
+        # Tarjeta: Guia rapida de cableado
+        c_help = self._make_card(tab_p, "GUÍA RÁPIDA DE CONEXIÓN")
+        help_txt = (
+            "• En FÍSICO (módulo USB-TTL CH340):\n"
+            "   1) Pon el puente amarillo uniendo 5V ↔ VCC en el CH340.\n"
+            "   2) RXD (CH340) → Pin 25 (RC6/TX) del PIC18F4550.\n"
+            "   3) TXD (CH340) → Pin 26 (RC7/RX) del PIC18F4550.\n"
+            "   4) GND (CH340) → Riel azul GND del protoboard.\n"
+            "   5) Pulsa 'Actualizar', elige 'COMx — CH340' y Conectar.\n\n"
+            "• En PROTEUS (COMPIM):\n"
+            "   COMPIM en COM1 (9600 bps) y aquí elige COM2."
+        )
+        tk.Label(
+            c_help, text=help_txt, font=("Segoe UI", 8), fg=PAL["txt_soft"],
+            bg=PAL["bg_card"], justify="left", anchor="w"
+        ).pack(fill="x")
+
         # Tarjeta: Log UART compacto
-        c_log = self._make_card(tab_c, "REGISTRO SERIAL UART")
+        c_log = self._make_card(tab_p, "REGISTRO SERIAL UART")
         self.uart_log = tk.Text(
             c_log, bg=PAL["bg_log"], fg=PAL["txt_soft"], font=("Consolas", 8),
-            relief="flat", state="disabled", height=6, wrap="word"
+            relief="flat", state="disabled", height=7, wrap="word"
         )
         self.uart_log.pack(fill="x")
 
@@ -640,6 +788,95 @@ class InterfazElevadorApp:
                 self.paned.add(self.tower_frame, minsize=220, stretch="always")
                 self.paned.add(self.side_frame, minsize=175, height=side_h, stretch="never")
             self._invalidate_views()
+
+    def _toggle_theme(self):
+        self.theme_name = "day" if self.theme_name == "night" else "night"
+        PAL.clear()
+        PAL.update(THEMES[self.theme_name])
+        self.btn_theme.configure(text="🌙 Noche" if self.theme_name == "day" else "☀ Día")
+        self._apply_theme()
+
+    def _apply_theme(self):
+        old_other = THEMES["day" if self.theme_name == "night" else "night"]
+        # Map exact old palette colors to new palette colors
+        cmap = {old_other[k].lower(): PAL[k] for k in PAL if k in old_other}
+
+        self._configure_styles()
+        self.root.configure(bg=PAL["bg_root"])
+        self.top_bar.configure(bg=PAL["bg_header"], highlightbackground=PAL["border"])
+        self.lbl_title.configure(bg=PAL["bg_header"], fg=PAL["txt_header"])
+        self.lbl_pisos_txt.configure(bg=PAL["bg_header"], fg=PAL["txt_header"])
+        for ch in self.top_bar.winfo_children():
+            if isinstance(ch, tk.Frame):
+                ch.configure(bg=PAL["bg_header"])
+                for sub in ch.winfo_children():
+                    if isinstance(sub, tk.Button):
+                        sub.configure(bg=PAL["btn_bg"], activebackground=PAL["btn_hover"])
+
+        def _recolor(widget):
+            if widget in (self.top_bar, self.lbl_title, self.lbl_pisos_txt, self.lbl_n_top, self.lbl_conn_pill):
+                return
+            cls = widget.winfo_class()
+            # Keep LCD screen green
+            try:
+                cur_bg = str(widget.cget("bg")).lower()
+            except Exception:
+                cur_bg = ""
+            if cur_bg in ("#9be04a", "#1f6f3d"):
+                return
+
+            opts = ("bg", "highlightbackground", "troughcolor", "buttonbackground") if cls == "Button" else ("bg", "fg", "highlightbackground", "troughcolor", "buttonbackground")
+            for opt in opts:
+                try:
+                    val = str(widget.cget(opt)).lower()
+                    if val in cmap:
+                        widget.configure(**{opt: cmap[val]})
+                except Exception:
+                    pass
+            if cls == "Button":
+                try:
+                    widget.configure(fg="#f2f4f3")
+                except Exception:
+                    pass
+            if cls == "Text":
+                try:
+                    widget.configure(bg=PAL["bg_log"], fg=PAL["txt_soft"], insertbackground=PAL["txt_main"])
+                except Exception:
+                    pass
+            elif cls == "Spinbox":
+                try:
+                    widget.configure(bg=PAL["bg_log"], fg=PAL["txt_main"], buttonbackground=PAL["border"])
+                except Exception:
+                    pass
+
+            for ch in widget.winfo_children():
+                _recolor(ch)
+
+        for child in self.root.winfo_children():
+            if child is not self.top_bar:
+                _recolor(child)
+
+        # Update text tags for crisp readability in both Day and Night
+        is_day = (self.theme_name == "day")
+        self.flow_text.tag_configure("enq_hall", foreground="#b56200" if is_day else "#ffb300")
+        self.flow_text.tag_configure("enq_cab",  foreground="#007ea7" if is_day else "#38e8ff")
+        self.flow_text.tag_configure("deq",      foreground="#1a8a47" if is_day else "#2ecc71")
+        self.flow_text.tag_configure("prune",    foreground="#c0222b" if is_day else "#ff6b6b")
+        self.flow_text.tag_configure("emg",      foreground="#b81d24" if is_day else "#ff4d4d")
+        self.flow_text.tag_configure("info",     foreground="#5e503f" if is_day else "#a9927d")
+
+        self.algo_rules_box.tag_configure("e_hdr",  foreground="#49111c" if is_day else "#a9927d")
+        self.algo_rules_box.tag_configure("e_act",  foreground="#007ea7" if is_day else "#4cc9f0")
+        self.algo_rules_box.tag_configure("e_open", foreground="#b56200" if is_day else "#f1c40f")
+        self.algo_rules_box.tag_configure("e_idle", foreground="#5e503f" if is_day else "#a9927d")
+
+        if self.connected:
+            self.lbl_conn_banner.configure(fg=PAL["green"], bg="#dff2e6" if is_day else "#13361e")
+        else:
+            self.lbl_conn_banner.configure(fg=PAL["txt_title"], bg="#e6ded4" if is_day else "#241d15")
+
+        self._invalidate_views()
+        self._draw_all_initial()
 
     def _toggle_pin(self):
         val = not self.always_on_top.get()
@@ -775,7 +1012,7 @@ class InterfazElevadorApp:
             self.dest_floor_var.set(n)
 
     def _step_floors(self, delta: int):
-        n = max(4, min(20, self.num_floors.get() + delta))
+        n = max(4, min(99, self.num_floors.get() + delta))
         self.num_floors.set(n)
         self._sync_spinbox_limits()
         if self.connected and self.ser is not None:
@@ -801,7 +1038,7 @@ class InterfazElevadorApp:
 
     def _apply_floors(self):
         self._n_debounce_id = None
-        n = max(4, min(20, self.num_floors.get()))
+        n = max(4, min(99, self.num_floors.get()))
         self.num_floors.set(n)
         self._sync_spinbox_limits()
 
@@ -855,18 +1092,34 @@ class InterfazElevadorApp:
             self._disconnect()
 
     def _refresh_ports(self):
+        self._port_map.clear()
         if not HAS_SERIAL:
             self.cb_port["values"] = ["(Sin pyserial)"]
             self.port_var.set("(Sin pyserial)")
             return
-        ports = [p.device for p in serial.tools.list_ports.comports()]
-        if not ports:
-            self.cb_port["values"] = ["Sin puertos COM"]
-            self.port_var.set("Sin puertos COM")
-        else:
-            self.cb_port["values"] = ports
-            if self.port_var.get() not in ports:
-                self.port_var.set(ports[0])
+        raw_ports = list(serial.tools.list_ports.comports())
+        if not raw_ports:
+            self.cb_port["values"] = ["Sin puertos COM detectados"]
+            self.port_var.set("Sin puertos COM detectados")
+            return
+
+        labels = []
+        preferred = None
+        for p in raw_ports:
+            desc = (p.description or "").replace(f"({p.device})", "").strip()
+            short_desc = desc[:28] + ("…" if len(desc) > 28 else "") if desc else "Puerto Serial"
+            lbl = f"{p.device} — {short_desc}"
+            self._port_map[lbl] = p.device
+            labels.append(lbl)
+            up = desc.upper()
+            if preferred is None and any(k in up for k in ("CH340", "CH341", "CP210", "FTDI", "USB-SERIAL", "UART")):
+                preferred = lbl
+
+        self.cb_port["values"] = labels
+        if preferred is not None and not self.connected:
+            self.port_var.set(preferred)
+        elif self.port_var.get() not in labels:
+            self.port_var.set(labels[0])
 
     def _install_pyserial(self):
         try:
@@ -875,13 +1128,16 @@ class InterfazElevadorApp:
         except Exception as ex:
             messagebox.showerror("Error", f"No se pudo instalar pyserial:\n{ex}")
 
-    def _on_mode_change(self, _evt=None):
-        if self.mode_var.get() == "SIMULACION":
-            if self.connected:
-                self._disconnect()
-            self._set_conn_pill("● SIM", PAL["yellow"], "#2b2714")
-        elif not self.connected:
-            self._set_conn_pill("● OFF", PAL["red"], "#36161a")
+    def _use_sim_mode(self):
+        if self.connected:
+            self._disconnect()
+        self.mode_var.set("SIMULACION")
+        self._set_conn_pill("● SIM", PAL["yellow"], "#2b2714")
+        self.lbl_conn_banner.configure(
+            text="● MODO SIMULACIÓN LOCAL (Sin hardware conectado)",
+            fg=PAL["yellow"], bg="#242112"
+        )
+        self._log_uart("Cambiado a Modo Simulación Local.")
 
     def _set_conn_pill(self, text: str, fg: str, bg: str):
         self.lbl_conn_pill.configure(text=text, fg=fg, bg=bg)
@@ -891,11 +1147,12 @@ class InterfazElevadorApp:
             self._disconnect()
             return
         if not HAS_SERIAL:
-            messagebox.showwarning("Falta pyserial", "Instala pyserial primero o usa el modo SIMULACION.")
+            messagebox.showwarning("Falta pyserial", "Instala pyserial primero o usa el modo Simulación.")
             return
-        port = self.port_var.get()
+        sel = self.port_var.get()
+        port = self._port_map.get(sel, sel.split("—")[0].strip())
         if not port or "Sin " in port:
-            messagebox.showinfo("Puerto COM", "Conecta tu USB-TTL o com0com de Proteus y pulsa '↻'.")
+            messagebox.showinfo("Puerto COM", "Conecta tu módulo CH340 (o Proteus) y pulsa 'Actualizar'.")
             return
         try:
             self.ser = serial.Serial(port, int(self.baud_var.get()), timeout=0, write_timeout=0.15)
@@ -906,9 +1163,16 @@ class InterfazElevadorApp:
             self._pic_synced_n = False
             self._pending_n_value = None
             self._user_editing_n = False
+            self.kp_mode = 0
+            self.kp_buf = ""
+            self.kp_floor = 0
             self.active_requests.clear()
-            self.btn_connect.configure(text="DESCONECTAR PIC", bg=PAL["btn_red"])
+            self.btn_connect.configure(text=f"DESCONECTAR ({port})", bg=PAL["btn_red"], activebackground="#ba3435")
             self._set_conn_pill(f"● {port}", PAL["green"], "#13361e")
+            self.lbl_conn_banner.configure(
+                text=f"● CONECTADO AL PIC18F4550 ({port} @ 9600 bps)",
+                fg=PAL["green"], bg="#13361e"
+            )
             self._log_uart(f"Conectado a {port} @ 9600 bps.")
             self._log_flow("info", f"Conectado al PIC por {port} (9600 bps).")
         except Exception as ex:
@@ -923,14 +1187,32 @@ class InterfazElevadorApp:
         self.ser = None
         self.connected = False
         self.tx_queue.clear()
-        self.btn_connect.configure(text="CONECTAR PIC (9600 bps)", bg=PAL["btn_blue"])
-        if self.mode_var.get() == "SIMULACION":
-            self._set_conn_pill("● SIM", PAL["yellow"], "#2b2714")
-        else:
-            self._set_conn_pill("● OFF", PAL["red"], "#36161a")
+        self.btn_connect.configure(text="CONECTAR AL PIC (9600 bps)", bg=PAL["btn_green"], activebackground="#278a53")
+        self._set_conn_pill("● SIM", PAL["yellow"], "#2b2714")
+        self.lbl_conn_banner.configure(
+            text="● DESCONECTADO — Modo Simulación Local",
+            fg=PAL["yellow"], bg="#242112"
+        )
         self._log_uart("Puerto serial desconectado.")
 
-    # ===================== COMANDOS DE USUARIO =====================
+    # ===================== COMANDOS DE USUARIO Y TECLADO 4x4 =====================
+    def _press_hall_btn(self, dir_c: str):
+        if self.connected:
+            self._queue_tx(f"H:{dir_c}\n")
+            self._log_uart(f"TX -> H:{dir_c} (botón {'SUBIR' if dir_c == 'U' else 'BAJAR'})")
+            self._set_algo_stage(1, 1.5)
+            return
+        if self.emergency:
+            return
+        if self.kp_mode == 2 and self.kp_floor > 0:
+            fl = self.kp_floor
+            self.kp_floor = 0
+            self.kp_mode = 0
+            self._sim_hall_call(fl, dir_c)
+        else:
+            self.last_status_msg = "Primero pulsa A!"
+            self._sync_from_sim()
+
     def _send_hall_call(self, dir_c: str):
         n = self.num_floors.get()
         try:
@@ -970,14 +1252,65 @@ class InterfazElevadorApp:
         if self.connected:
             self._queue_tx(f"K:{key}\n")
             self._log_uart(f"TX -> K:{key}")
-        else:
-            self.mode_var.set("SIMULACION")
-            if key == "*":
-                self._sim_toggle_emergency()
-            elif key == "B":
-                self._sim_open_door()
-            elif key == "C":
-                self._sim_close_door()
+            return
+
+        self.mode_var.set("SIMULACION")
+        if key == "*":
+            self.kp_mode = 0
+            self.kp_buf = ""
+            self.kp_floor = 0
+            self._sim_toggle_emergency()
+            return
+        if self.emergency:
+            return
+
+        n = self.num_floors.get()
+        w_e = self._sim_current_waiting()
+
+        if key == "A":
+            self.kp_mode = 1
+            self.kp_buf = ""
+            self.kp_floor = 0
+        elif key.isdigit():
+            if self.kp_mode == 1 or (self.kp_mode == 0 and w_e is not None):
+                self.kp_buf = key if len(self.kp_buf) >= 2 else (self.kp_buf + key)
+                if self.kp_mode == 0 and w_e is not None and w_e.boarding_count > 0:
+                    w_e.boarding_timer = 135
+            elif self.kp_mode == 2:
+                self.last_status_msg = f"P{self.kp_floor:02d}: SUBIR/BAJAR"
+            else:
+                self.last_status_msg = "Presiona A: Piso"
+        elif key == "#":
+            num = int(self.kp_buf) if self.kp_buf else 0
+            self.kp_buf = ""
+            if self.kp_mode == 1:
+                if num < 1 or num > n:
+                    self.kp_mode = 0
+                    self.last_status_msg = "ERROR:No existe!"
+                else:
+                    self.kp_floor = num
+                    self.kp_mode = 2
+                    self.last_status_msg = f"P{num:02d}: SUBIR/BAJAR"
+            elif self.kp_mode == 0 and w_e is not None:
+                if num < 1 or num > n:
+                    self.last_status_msg = "ERROR:No existe!"
+                else:
+                    self._sim_cabin_dest(num)
+        elif key == "B":
+            self._sim_open_door()
+        elif key == "C":
+            self.kp_buf = ""
+            self._sim_close_door()
+        elif key == "D":
+            if self.kp_buf:
+                self.kp_buf = self.kp_buf[:-1]
+            elif self.kp_mode == 2:
+                self.kp_floor = 0
+                self.kp_mode = 1
+            elif self.kp_mode == 1:
+                self.kp_mode = 0
+                self.last_status_msg = "Entrada borrada"
+        self._sync_from_sim()
 
     def _burst_test(self):
         n = self.num_floors.get()
@@ -1087,7 +1420,7 @@ class InterfazElevadorApp:
                     self._register_dequeue(e, fl, tp, detail)
             elif ev == "CFG" and len(parts) >= 4:
                 n, pruned = int(parts[2]), int(parts[3])
-                if 4 <= n <= 20:
+                if 4 <= n <= 99:
                     self.num_floors.set(n)
                     self._sync_spinbox_limits()
                     self._pending_n_value = None
@@ -1114,7 +1447,7 @@ class InterfazElevadorApp:
         try:
             if len(parts) >= 6:
                 pic_n = int(parts[5].strip())
-                if 4 <= pic_n <= 20:
+                if 4 <= pic_n <= 99:
                     now = time.time()
                     if self._pending_n_value is not None:
                         if pic_n == self._pending_n_value:
@@ -1564,8 +1897,16 @@ class InterfazElevadorApp:
             d_ch = [self._dir_char_for(i) for i in range(3)]
             self.lcd_line1_txt = f"1:{self.floors[0]:02d}{d_ch[0]} 2:{self.floors[1]:02d}{d_ch[1]} 3:{self.floors[2]:02d}{d_ch[2]}"
             w_e = self._sim_current_waiting()
-            if w_e is not None:
-                if w_e.boarding_count > 0:
+            if self.kp_mode == 1:
+                b = self.kp_buf.ljust(2, "_")
+                self.lcd_line2_txt = f"Sel.Piso:{b} #=OK"
+            elif self.kp_mode == 2:
+                self.lcd_line2_txt = f"P{self.kp_floor:02d}: SUBIR/BAJAR"
+            elif w_e is not None:
+                if self.kp_buf:
+                    b = self.kp_buf.ljust(2, "_")
+                    self.lcd_line2_txt = f"E{w_e.idx} Dest:{b} #=OK"
+                elif w_e.boarding_count > 0:
                     secs = max(1, int((w_e.boarding_timer * 33) / 1000) + 1)
                     self.lcd_line2_txt = f"E{w_e.idx} Q:{len(w_e.dest_stops):02d} {secs}s C=Ir"
                 else:
@@ -1716,16 +2057,21 @@ class InterfazElevadorApp:
         total_reqs = len(sorted_reqs)
         rank_by_id = {r.req_id: idx for idx, r in enumerate(sorted_reqs)}
 
-        # Lineas de pisos (omite etiquetas intermedias si hay muchos pisos en ventana bajita)
+        # Bandas alternadas por piso + trazado horizontal nitido en todo el edificio
         floor_font = 7 if (fh < 15 or compact) else 8
-        label_step = 1 if fh >= 13 else 2
+        label_step = max(1, int(13.0 / max(1.0, fh) + 0.99))
         for f in range(1, n + 1):
             y_bot = h - mb - (f - 1) * fh
             y_top = y_bot - fh
-            c.create_line(ml - 4, y_bot, w - mr, y_bot, fill=PAL["grid"], width=1)
+            if f % 2 == 0 and fh >= 5.0:
+                c.create_rectangle(ml - 4, y_top, w - mr, y_bot, fill=PAL["floor_alt"], outline="")
+            if fh >= 4.0 or f == 1 or f == n or (f % label_step == 0):
+                c.create_line(ml - 6, y_bot, w - mr, y_bot, fill=PAL["grid"], width=1.2 if fh >= 8 else 1.0)
+            if f == n:
+                c.create_line(ml - 6, y_top, w - mr, y_top, fill=PAL["grid"], width=1.2)
             has_req_f = any(r.floor == f for r in sorted_reqs)
             if has_req_f or f == 1 or f == n or (f % label_step == 0):
-                c.create_text(ml - 8, (y_top + y_bot) / 2.0, text=f"P{f:02d}",
+                c.create_text(ml - 10, (y_top + y_bot) / 2.0, text=f"P{f:02d}",
                               fill=PAL["orange"] if has_req_f else PAL["txt_sub"],
                               font=("Consolas", floor_font, "bold"), anchor="e")
 
@@ -1738,9 +2084,15 @@ class InterfazElevadorApp:
             cx = sx + shaft_w / 2.0
             st = "E" if self.emergency else self.states[idx]
 
-            # Pozo limpio estilo simulador
+            # Pozo limpio con borde de paleta
             c.create_rectangle(sx, mt, sx2, h - mb,
-                               fill=PAL["bg_shaft"], outline=PAL["border"], width=1.6)
+                               fill=PAL["bg_shaft"], outline=PAL["border"], width=1.8)
+
+            # Trazado visible de division de pisos DENTRO de cada pozo
+            for f in range(1, n):
+                y_div = h - mb - f * fh
+                c.create_line(sx + 2, y_div, sx2 - 2, y_div,
+                              fill=PAL["grid_shaft"], width=1.2, dash=(4, 3))
 
             # Encabezado limpio (1 linea de estado + 3 mini LEDs integrados verde/amarillo/rojo)
             st_col = (
@@ -1758,10 +2110,13 @@ class InterfazElevadorApp:
             g_on = (st == "U") and not self.emergency
             y_on = (st in ("W", "O")) and self.blink_on and not self.emergency
             r_on = ((st == "D") and not self.emergency) or (self.emergency and self.blink_on)
+            off_g = "#b8cbbd" if self.theme_name == "day" else "#1f2e22"
+            off_y = "#d4cbb0" if self.theme_name == "day" else "#332c19"
+            off_r = "#d6b8ba" if self.theme_name == "day" else "#381c1f"
             for j, (on, c_on, c_off) in enumerate((
-                (g_on, PAL["green"],  "#1c3523"),
-                (y_on, PAL["yellow"], "#362f14"),
-                (r_on, PAL["red"],    "#3b1b1d"),
+                (g_on, PAL["green"],  off_g),
+                (y_on, PAL["yellow"], off_y),
+                (r_on, PAL["red"],    off_r),
             )):
                 lx = cx + (j - 1) * 14
                 c.create_oval(lx - 3.5, 24, lx + 3.5, 31,
@@ -1834,7 +2189,7 @@ class InterfazElevadorApp:
             d_ch = self._dir_char_for(idx)
             lbl_sz = max(7, int(min(10, cab_h * 0.36)))
             c.create_text(cx, (cab_y1 + cab_y2) / 2.0, text=f"E{idx + 1}{d_ch}",
-                          fill="#0b101c", font=("Segoe UI", lbl_sz, "bold"))
+                          fill=PAL["cab_txt"], font=("Segoe UI", lbl_sz, "bold"))
 
     def _draw_queue_lanes(self):
         c = self.queue_canvas
@@ -1852,7 +2207,7 @@ class InterfazElevadorApp:
             y0 = 4 + i * row_h
             y1 = y0 + row_h - 3
             ym = (y0 + y1) / 2.0
-            c.create_rectangle(5, y0, w - 5, y1, fill="#131a2a", outline=PAL["grid"], width=1)
+            c.create_rectangle(5, y0, w - 5, y1, fill=PAL["lane_bg"], outline=PAL["border"], width=1)
 
             st = self.states[i]
             e_col = PAL["green"] if st == "U" else (PAL["red"] if st in ("D", "E") else (PAL["yellow"] if st in ("W", "O") else PAL["txt_sub"]))
@@ -1875,9 +2230,10 @@ class InterfazElevadorApp:
                     txt = f"{'▶' if is_next else ''}#{r.req_id} P{r.floor:02d}{sym}"
                     pw = max(52, len(txt) * 6 + 8)
                     c.create_rectangle(x, y0 + 4, x + pw, y1 - 4,
-                                       fill="#1c2a42" if is_next else "#151f33",
+                                       fill=PAL["lane_next"] if is_next else PAL["lane_pill"],
                                        outline=col, width=1.8 if is_next else 1.2)
-                    c.create_text(x + pw / 2.0, ym, text=txt, fill=col, font=("Consolas", 7, "bold"))
+                    c.create_text(x + pw / 2.0, ym, text=txt,
+                                  fill="#f2f4f3" if is_next else col, font=("Consolas", 7, "bold"))
                     x += pw + 4
                     if pos_k < len(ordered) - 1 and x < w - 72:
                         c.create_text(x + 3, ym, text="→", fill=PAL["txt_dim"], font=("Consolas", 7))
@@ -1910,11 +2266,11 @@ class InterfazElevadorApp:
             x1 = x0 + box_w
             active = (self.algo_stage == st_id)
             sc.create_rectangle(x0, 7, x1, h - 7,
-                                fill="#1f3c5c" if active else "#131a2a",
-                                outline=PAL["cyan"] if active else PAL["border"],
+                                fill=PAL["stage_act"] if active else PAL["lane_bg"],
+                                outline=PAL["txt_title"] if active else PAL["border"],
                                 width=1.8 if active else 1)
             sc.create_text((x0 + x1) / 2.0, ym, text=lbl,
-                           fill="#ffffff" if active else PAL["txt_sub"],
+                           fill="#f2f4f3" if active else PAL["txt_sub"],
                            font=("Segoe UI", 7, "bold"))
 
         # 2) Comparacion de costos
@@ -1939,10 +2295,10 @@ class InterfazElevadorApp:
             bmax = max(54, cw * 0.36)
             frac = min(1.0, cost / max(4.0, max_cost)) if d["chosen"] is not None else 0.0
             bw = max(4, bmax * frac) if d["chosen"] is not None else 0
-            cc.create_rectangle(bx0, y, bx0 + bmax, y + 12, fill="#121826", outline=PAL["grid"])
+            cc.create_rectangle(bx0, y, bx0 + bmax, y + 12, fill=PAL["bar_bg"], outline=PAL["border"])
             if bw > 0:
                 cc.create_rectangle(bx0, y, bx0 + bw, y + 12,
-                                    fill=PAL["green"] if chosen else "#3b5882", outline="")
+                                    fill=PAL["green"] if chosen else PAL["bar_fill"], outline="")
 
             c_txt = f"{cost:4.1f}p {'★ ' if chosen else ''}{d['reasons'][i]}"
             cc.create_text(bx0 + bmax + 8, y + 6, text=c_txt,

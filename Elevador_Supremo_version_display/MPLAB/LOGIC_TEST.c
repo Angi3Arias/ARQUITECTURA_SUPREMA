@@ -53,8 +53,8 @@ int reloj_piso[3]   = {0, 0, 0};
 int reloj_puerta[3] = {0, 0, 0};
 int encolados[3]    = {0, 0, 0};
 
-// Paradas por elevador (1..20) como mascara de bits: BIT_UP | BIT_DOWN | BIT_DEST
-unsigned char paradas[3][21];
+// Paradas por elevador (1..99) como mascara de bits: BIT_UP | BIT_DOWN | BIT_DEST
+unsigned char paradas[3][100];
 
 // Cola FIFO de elevadores con puerta abierta esperando destino
 int cola_espera[3]  = {-1, -1, -1};
@@ -64,14 +64,15 @@ int cola_esp_len    = 0;
 int  modo = 0, piso_usr = 0, elev_activo = 0, buf_len = 0;
 char buf[3] = "";
 
-// Emergencia, parpadeo y buzzer
-unsigned char emergencia = 0, parpadeo = 1;
+// Emergencia, parpadeo y buzzer pasivo (2 kHz en RB5)
+unsigned char emergencia = 0, parpadeo = 1, buzz_on = 0;
 int cont_parp = 0, cont_buzz = 0, cont_uart = 0;
 
 // Antirrebote y cache del LCD
 char msg_lcd[17] = "Presiona A: Piso", prev_l1[17] = "", prev_l2[17] = "";
 char tecla_ant = 0;
 int  subir_ant = 1, bajar_ant = 1;
+unsigned char deb_subir = 0, deb_bajar = 0;
 
 // Buffers circulares UART (RX por interrupcion, TX no bloqueante)
 volatile char rx_ring[RX_BUF_SZ];
@@ -105,7 +106,7 @@ void __interrupt() isr(void) {
 // ===================== 1. UTILIDADES Y LCD 16x2 (RD0..RD5) =====================
 char dig(int v) { return (char)('0' + (unsigned char)(v % 10)); }
 int  vabs(int x) { return (x < 0) ? -x : x; }
-void beep(int t) { cont_buzz = t; LATBbits.LATB5 = 1; }
+void beep(int t) { cont_buzz = t; buzz_on = 1; }
 
 void poner_2d(char *p, int v) {
     if (v < 0) v = 0;
@@ -323,7 +324,7 @@ void UART_EnviarEstado(void) {
     UART_Put2d(num_pisos);
     for (e = 0; e < 3; e++) {
         unsigned long pk = 0UL, ds = 0UL;
-        for (p = 1; p <= num_pisos; p++) {
+        for (p = 1; p <= num_pisos && p <= 20; p++) {
             if (paradas[e][p] & (BIT_UP | BIT_DOWN)) pk |= (1UL << (p - 1));
             if (paradas[e][p] & BIT_DEST)            ds |= (1UL << (p - 1));
         }
@@ -427,7 +428,7 @@ void siguiente_objetivo(int e) {
         }
         objetivo[e] = min_p;
     } else {
-        int mejor = min_p, d = 99;
+        int mejor = min_p, d = 200;
         for (p = 1; p <= num_pisos; p++) {
             if (paradas[e][p] && vabs(p - piso[e]) < d) {
                 d = vabs(p - piso[e]);
@@ -481,7 +482,7 @@ int costo_elevador(int e, int p_usr, int dir) {
 
 void cambiar_num_pisos(int n) {
     int e, p, podadas = 0;
-    if (n < 4 || n > 20) return;
+    if (n < 4 || n > 99) return;
     num_pisos = n;
 
     if (modo == 2 && piso_usr > num_pisos) {
@@ -492,7 +493,7 @@ void cambiar_num_pisos(int n) {
     for (e = 0; e < 3; e++) {
         if (piso[e] > num_pisos) piso[e] = num_pisos;
         if (objetivo[e] > num_pisos) objetivo[e] = 0;
-        for (p = num_pisos + 1; p <= 20; p++) {
+        for (p = num_pisos + 1; p <= 99; p++) {
             if (paradas[e][p]) {
                 paradas[e][p] = 0;
                 podadas++;
@@ -538,7 +539,7 @@ void reiniciar_sistema(void) {
         reloj_puerta[e] = 0;
         encolados[e] = 0;
     }
-    LATBbits.LATB5 = 0; cont_buzz = 0;
+    buzz_on = 0; LATBbits.LATB5 = 0; cont_buzz = 0;
     poner_msg("Presiona A: Piso");
     if (UART_TxFree() >= 8U) UART_PutStr("E,RST\r\n");
     UART_EnviarEstado();
@@ -628,7 +629,7 @@ void procesar_tecla(char k) {
         emergencia = !emergencia;
         modo = 0; buf_len = 0; buf[0] = '\0'; piso_usr = 0;
         if (emergencia) beep(25);
-        else { LATBbits.LATB5 = 0; cont_buzz = 0; poner_msg("Sistema normal  "); }
+        else { buzz_on = 0; LATBbits.LATB5 = 0; cont_buzz = 0; poner_msg("Sistema normal  "); }
         UART_EmitEmg(emergencia);
         UART_EnviarEstado();
         return;
@@ -770,9 +771,10 @@ void actualizar_todo(void) {
 
     if (++cont_parp >= T_PARPADEO) { cont_parp = 0; parpadeo = !parpadeo; }
     if (emergencia) {
-        LATBbits.LATB5 = parpadeo;
+        buzz_on = parpadeo;
+        if (!buzz_on) LATBbits.LATB5 = 0;
     } else {
-        if (cont_buzz > 0 && --cont_buzz == 0) LATBbits.LATB5 = 0;
+        if (cont_buzz > 0 && --cont_buzz == 0) { buzz_on = 0; LATBbits.LATB5 = 0; }
 
         for (e = 0; e < 3; e++) {
             if (estado[e] == LLEGO) {
@@ -948,19 +950,45 @@ void main(void) {
         if (t != 0 && t != tecla_ant) procesar_tecla(t);
         tecla_ant = t;
 
-        // Botones de pasillo Elevador_v2: RB4 (izq, R6) = SUBIR | RB3 (der, R7) = BAJAR
-        if (PORTBbits.RB4 == 0 && subir_ant == 1) llamar_pasillo(SUBIENDO);
-        subir_ant = PORTBbits.RB4;
-        if (PORTBbits.RB3 == 0 && bajar_ant == 1) llamar_pasillo(BAJANDO);
-        bajar_ant = PORTBbits.RB3;
+        // Botones de pasillo Elevador_v2 con antirrebote (30 ms delay + 150 ms bloqueo):
+        // RB4 (izq, R6) = SUBIR | RB3 (der, R7) = BAJAR
+        if (deb_subir > 0) deb_subir--;
+        if (PORTBbits.RB4 == 0 && subir_ant == 1 && deb_subir == 0) {
+            __delay_ms(30);
+            if (PORTBbits.RB4 == 0) {
+                llamar_pasillo(SUBIENDO);
+                deb_subir = 15;
+                subir_ant = 0;
+            }
+        } else if (PORTBbits.RB4 == 1) {
+            subir_ant = 1;
+        }
 
-        // Ciclo de 10 ms con bombeo continuo de TX y lectura de RX sin perdida de bytes
+        if (deb_bajar > 0) deb_bajar--;
+        if (PORTBbits.RB3 == 0 && bajar_ant == 1 && deb_bajar == 0) {
+            __delay_ms(30);
+            if (PORTBbits.RB3 == 0) {
+                llamar_pasillo(BAJANDO);
+                deb_bajar = 15;
+                bajar_ant = 0;
+            }
+        } else if (PORTBbits.RB3 == 1) {
+            bajar_ant = 1;
+        }
+
+        // Ciclo de 10 ms con bombeo UART y onda cuadrada de 2 kHz en RB5 para buzzer pasivo
         for (int ms = 0; ms < 10; ms++) {
             UART_PumpTx();
             UART_ProcessRx();
-            __delay_us(500);
+            if (buzz_on) LATBbits.LATB5 = !LATBbits.LATB5; else LATBbits.LATB5 = 0;
+            __delay_us(250);
+            if (buzz_on) LATBbits.LATB5 = !LATBbits.LATB5;
+            __delay_us(250);
             UART_PumpTx();
-            __delay_us(500);
+            if (buzz_on) LATBbits.LATB5 = !LATBbits.LATB5;
+            __delay_us(250);
+            if (buzz_on) LATBbits.LATB5 = !LATBbits.LATB5;
+            __delay_us(250);
         }
 
         actualizar_todo();
