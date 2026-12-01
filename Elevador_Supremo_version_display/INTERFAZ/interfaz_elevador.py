@@ -220,6 +220,7 @@ class InterfazElevadorApp:
         self._pic_synced_n = False
         self._user_editing_n = False
         self._n_debounce_id = None
+        self._last_confirmed_n = 12
 
         # Layout responsivo ("horizontal" o "vertical")
         self._layout_orient = None
@@ -1013,7 +1014,37 @@ class InterfazElevadorApp:
         if self.dest_floor_var.get() > n:
             self.dest_floor_var.set(n)
 
+    def _elevators_busy(self) -> bool:
+        if self.emergency:
+            return True
+        if self.connected and self.ser is not None:
+            return any(s != "I" for s in self.states) or bool(self.active_requests)
+        return any(e.state != "I" or e.has_stops for e in self.sim_elevs)
+
+    def _show_floors_busy_error(self, source: str = "UI"):
+        msg = (
+            "No se puede cambiar el numero de pisos mientras los elevadores estan en ejecucion.\n"
+            "Espera a que todos los elevadores esten detenidos (LIBRE) y sin peticiones activas."
+        )
+        self.last_status_msg = "ERR:Elev activo!"
+        self._log_flow("emg", f"ERROR ({source}): No se puede cambiar pisos con elevadores en ejecucion.")
+        if self.connected and self.ser is not None:
+            self._log_uart(f"ERR ({source}) -> Cambio de pisos rechazado: elevadores en ejecucion.")
+        self._invalidate_views()
+        messagebox.showerror("Elevadores en ejecucion", msg)
+
     def _step_floors(self, delta: int):
+        if self._elevators_busy():
+            if self._n_debounce_id is not None:
+                self.root.after_cancel(self._n_debounce_id)
+                self._n_debounce_id = None
+            self._user_editing_n = False
+            self._pending_n_value = None
+            self.num_floors.set(self._last_confirmed_n)
+            self._sync_spinbox_limits()
+            self._show_floors_busy_error("UI")
+            return
+
         n = max(4, min(99, self.num_floors.get() + delta))
         self.num_floors.set(n)
         self._sync_spinbox_limits()
@@ -1021,7 +1052,6 @@ class InterfazElevadorApp:
             # Debounce de 260 ms para no saturar UART si el usuario presiona varias veces seguidas
             self._user_editing_n = True
             self._clamp_visual_state(n)
-            self._prune_requests_above(n)
             self._invalidate_views()
             if self._n_debounce_id is not None:
                 self.root.after_cancel(self._n_debounce_id)
@@ -1040,6 +1070,14 @@ class InterfazElevadorApp:
 
     def _apply_floors(self):
         self._n_debounce_id = None
+        if self._elevators_busy():
+            self._user_editing_n = False
+            self._pending_n_value = None
+            self.num_floors.set(self._last_confirmed_n)
+            self._sync_spinbox_limits()
+            self._show_floors_busy_error("UI")
+            return
+
         n = max(4, min(99, self.num_floors.get()))
         self.num_floors.set(n)
         self._sync_spinbox_limits()
@@ -1048,7 +1086,6 @@ class InterfazElevadorApp:
             self._pending_n_value = n
             self._pending_n_until = time.time() + 2.8
             self._clamp_visual_state(n)
-            self._prune_requests_above(n)
             self._queue_tx(f"N:{n:02d}\n")
             self._log_uart(f"TX -> N:{n:02d} ({n} pisos enviados al PIC18F4550).")
             self._log_flow("info", f"Pisos enviados al PIC: N = {n}.")
@@ -1073,6 +1110,7 @@ class InterfazElevadorApp:
             elif e.state == "W" and e.boarding_count > 0 and not e.has_stops:
                 e.boarding_count = 0
                 e.boarding_timer = 0
+        self._last_confirmed_n = n
         self._sync_from_sim()
         self.last_status_msg = f"NEW PISOS = {n:02d}"
         self._log_flow("info", f"Edificio ajustado a N = {n} pisos" + (f" ({pruned} podadas)." if pruned else "."))
@@ -1437,6 +1475,7 @@ class InterfazElevadorApp:
             elif ev == "CFG" and len(parts) >= 4:
                 n, pruned = int(parts[2]), int(parts[3])
                 if 4 <= n <= 99:
+                    self._last_confirmed_n = n
                     self.num_floors.set(n)
                     self._sync_spinbox_limits()
                     self._pending_n_value = None
@@ -1445,6 +1484,12 @@ class InterfazElevadorApp:
                     self._clamp_visual_state(n)
                     self._prune_requests_above(n)
                     self._log_uart(f"RX <- PIC confirmó N={n} (podadas={pruned}).")
+            elif ev == "ERR" and len(parts) >= 3 and parts[2].strip() == "CFG":
+                self._pending_n_value = None
+                self._user_editing_n = False
+                self.num_floors.set(self._last_confirmed_n)
+                self._sync_spinbox_limits()
+                self._show_floors_busy_error("PIC18F4550")
             elif ev == "EMG" and len(parts) >= 3:
                 act = (parts[2] == "1")
                 self.emergency = act
@@ -1467,13 +1512,16 @@ class InterfazElevadorApp:
                     now = time.time()
                     if self._pending_n_value is not None:
                         if pic_n == self._pending_n_value:
+                            self._last_confirmed_n = pic_n
                             self._pending_n_value = None
                             self._user_editing_n = False
                             self._pic_synced_n = True
                         elif now > self._pending_n_until:
+                            self._last_confirmed_n = pic_n
                             self._pending_n_value = None
                             self._user_editing_n = False
                     elif not self._user_editing_n and (not self._pic_synced_n or pic_n != self.num_floors.get()):
+                        self._last_confirmed_n = pic_n
                         self._pic_synced_n = True
                         self.num_floors.set(pic_n)
                         self._sync_spinbox_limits()

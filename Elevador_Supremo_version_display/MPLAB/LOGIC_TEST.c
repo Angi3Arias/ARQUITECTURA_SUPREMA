@@ -318,6 +318,11 @@ void UART_EmitCfg(int n, int podadas) {
     UART_PutInt(podadas); UART_PutStr("\r\n");
 }
 
+void UART_EmitCfgErr(void) {
+    if (UART_TxFree() < 12U) return;
+    UART_PutStr("E,ERR,CFG\r\n");
+}
+
 void UART_EmitEmg(unsigned char act) {
     if (UART_TxFree() < 10U) return;
     UART_PutStr("E,EMG,");
@@ -498,9 +503,24 @@ int costo_elevador(int e, int p_usr, int dir) {
     return vabs(piso[e] - p_usr) * 10 + 38 + carga * 10;
 }
 
+int elevadores_en_ejecucion(void) {
+    int e;
+    if (emergencia) return 1;
+    for (e = 0; e < 3; e++) {
+        if (estado[e] != LIBRE || tiene_paradas(e)) return 1;
+    }
+    return 0;
+}
+
 void cambiar_num_pisos(int n) {
-    int e, p, podadas = 0;
+    int e;
     if (n < 4 || n > 99) return;
+    if (elevadores_en_ejecucion()) {
+        poner_msg("ERR:Elev activo!");
+        UART_EmitCfgErr();
+        UART_EnviarEstado();
+        return;
+    }
     num_pisos = n;
 
     if (modo == 2 && piso_usr > num_pisos) {
@@ -511,29 +531,10 @@ void cambiar_num_pisos(int n) {
     for (e = 0; e < 3; e++) {
         if (piso[e] > num_pisos) piso[e] = num_pisos;
         if (objetivo[e] > num_pisos) objetivo[e] = 0;
-        for (p = num_pisos + 1; p <= 99; p++) {
-            if (paradas[e][p]) {
-                paradas[e][p] = 0;
-                podadas++;
-            }
-        }
-        if (estado[e] == MOVIENDO) {
-            siguiente_objetivo(e);
-            if (objetivo[e] == 0) {
-                estado[e] = LIBRE;
-                direccion[e] = QUIETO;
-                reloj_piso[e] = 0;
-            }
-        } else if (estado[e] == ESPERA_DEST) {
-            if (encolados[e] > 0 && !tiene_paradas(e)) {
-                encolados[e] = 0;
-                reloj_puerta[e] = 0;
-            }
-        }
     }
 
     msg_elev(-1, "NEW PISOS = 00  ", 12, num_pisos);
-    UART_EmitCfg(num_pisos, podadas);
+    UART_EmitCfg(num_pisos, 0);
     UART_EnviarEstado();
 }
 
