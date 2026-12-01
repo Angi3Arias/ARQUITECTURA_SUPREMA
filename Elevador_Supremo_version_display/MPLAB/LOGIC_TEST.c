@@ -21,7 +21,10 @@
 #include <string.h>
 
 // ===================== CONFIGURACION =====================
-#define PISOS_INICIAL   12      // Pisos iniciales (configurable 4..20 via UART N:XX)
+#define PISOS_INICIAL   12      // Pisos iniciales (configurable 4..99 via UART N:XX)
+// 0 = Buzzer ACTIVO 5V (nivel DC estable en RB5; Proteus componente BUZZER)
+// 1 = Buzzer PASIVO (onda cuadrada 2 kHz en RB5 — fisico actual; en Proteus usar SOUNDER o BUZZER)
+#define BUZZER_PASIVO   1
 #define T_POR_PISO      200     // 200 x 10ms = 2.0 s por piso
 #define T_ENCOLAR       450     // 450 x 10ms = 4.5 s ventana para encolar varios destinos
 #define T_BAJAR_PASAJ   220     // 220 x 10ms = 2.2 s puerta abierta al llegar a destino
@@ -64,14 +67,17 @@ int cola_esp_len    = 0;
 int  modo = 0, piso_usr = 0, elev_activo = 0, buf_len = 0;
 char buf[3] = "";
 
-// Emergencia, parpadeo y buzzer pasivo (2 kHz en RB5)
-unsigned char emergencia = 0, parpadeo = 1, buzz_on = 0;
-int cont_parp = 0, cont_buzz = 0, cont_uart = 0;
+// Emergencia, parpadeo y buzzer en RB5 (SOLO suena en modo emergencia '*')
+unsigned char emergencia = 0, parpadeo = 1;
+unsigned char buzz_half = 0, buzz_cnt = 0;
+int cont_parp = 0, cont_uart = 0;
 
-// Antirrebote y cache del LCD
+// Antirrebote no bloqueante (teclado 4x4 y botones RB4/RB3) y cache del LCD
 char msg_lcd[17] = "Presiona A: Piso", prev_l1[17] = "", prev_l2[17] = "";
-char tecla_ant = 0;
+char tecla_ant = 0, tecla_cand = 0;
+unsigned char tecla_cnt = 0, deb_tecla = 0;
 int  subir_ant = 1, bajar_ant = 1;
+unsigned char subir_low = 0, bajar_low = 0;
 unsigned char deb_subir = 0, deb_bajar = 0;
 
 // Buffers circulares UART (RX por interrupcion, TX no bloqueante)
@@ -106,7 +112,11 @@ void __interrupt() isr(void) {
 // ===================== 1. UTILIDADES Y LCD 16x2 (RD0..RD5) =====================
 char dig(int v) { return (char)('0' + (unsigned char)(v % 10)); }
 int  vabs(int x) { return (x < 0) ? -x : x; }
-void beep(int t) { cont_buzz = t; buzz_on = 1; }
+void beep_off(void) {
+    buzz_half = 0;
+    buzz_cnt  = 0;
+    LATBbits.LATB5 = 0;
+}
 
 void poner_2d(char *p, int v) {
     if (v < 0) v = 0;
@@ -136,7 +146,7 @@ void LCD_Nib(unsigned char n) {
     LATBbits.LATB1 = (n >> 1) & 1;
     LATDbits.LATD4 = (n >> 2) & 1;
     LATBbits.LATB2 = (n >> 3) & 1;
-    LATDbits.LATD1 = 1; __delay_us(5); LATDbits.LATD1 = 0; __delay_us(50);
+    LATDbits.LATD1 = 1; __delay_us(10); LATDbits.LATD1 = 0; __delay_us(60);
 }
 
 void LCD_Byte(unsigned char v, unsigned char dato) {
@@ -152,6 +162,9 @@ void LCD_Init(void) {
     LCD_Byte(0x28, 0); LCD_Byte(0x0C, 0); LCD_Byte(0x06, 0); LCD_Byte(0x01, 0);
 }
 
+unsigned char UART_TxFree(void);
+void UART_PutStr(const char *s);
+
 void LCD_Linea(unsigned char fila, const char *txt) {
     char *cache = (fila == 0) ? prev_l1 : prev_l2;
     char l[17];
@@ -163,6 +176,11 @@ void LCD_Linea(unsigned char fila, const char *txt) {
     memcpy(cache, l, 17);
     LCD_Byte(fila ? 0xC0 : 0x80, 0);
     for (i = 0; i < 16; i++) LCD_Byte((unsigned char)l[i], 1);
+    if (fila == 1 && UART_TxFree() >= 22U) {
+        UART_PutStr("L,");
+        UART_PutStr(l);
+        UART_PutStr("\r\n");
+    }
 }
 
 // ===================== 2. TECLADO 4x4 Y UART 9600 BPS =====================
@@ -177,7 +195,7 @@ char leer_teclado(void) {
     for (f = 0; f < 4; f++) {
         TRISA |= 0x0F; LATA &= 0xF0;
         TRISA &= (unsigned char)(~(1 << f));
-        __delay_us(15);
+        __delay_us(30); // Estabilizacion para entradas Schmitt Trigger (RA4, RE0, RE1) con pull-up 10k
         if (PORTAbits.RA4 == 0) { t = TECLAS[f][0]; break; }
         if (PORTAbits.RA5 == 0) { t = TECLAS[f][1]; break; }
         if (PORTEbits.RE0 == 0) { t = TECLAS[f][2]; break; }
@@ -188,7 +206,7 @@ char leer_teclado(void) {
 }
 
 void UART_Init(void) {
-    TRISCbits.TRISC6 = 1; TRISCbits.TRISC7 = 1;
+    TRISCbits.TRISC6 = 1; TRISCbits.TRISC7 = 1; // Sec. 20.0 datasheet PIC18F4550: EUSART gestiona direccion TX/RX
     SPBRG = 51; TXSTAbits.BRGH = 1; TXSTAbits.SYNC = 0; BAUDCONbits.BRG16 = 0;
     RCSTAbits.SPEN = 1; TXSTAbits.TXEN = 1; RCSTAbits.CREN = 1;
     PIE1bits.RCIE = 1;
@@ -515,7 +533,6 @@ void cambiar_num_pisos(int n) {
     }
 
     msg_elev(-1, "NEW PISOS = 00  ", 12, num_pisos);
-    beep(6);
     UART_EmitCfg(num_pisos, podadas);
     UART_EnviarEstado();
 }
@@ -539,7 +556,7 @@ void reiniciar_sistema(void) {
         reloj_puerta[e] = 0;
         encolados[e] = 0;
     }
-    buzz_on = 0; LATBbits.LATB5 = 0; cont_buzz = 0;
+    beep_off();
     poner_msg("Presiona A: Piso");
     if (UART_TxFree() >= 8U) UART_PutStr("E,RST\r\n");
     UART_EnviarEstado();
@@ -569,7 +586,6 @@ void llamar_pasillo_piso(int fl, int dir) {
     }
 
     elev_activo = mejor;
-    beep(8);
     UART_EmitDsp(fl, dir_c, mejor, costos[0], costos[1], costos[2]);
 
     if (piso[mejor] == fl && estado[mejor] != MOVIENDO) {
@@ -595,14 +611,14 @@ void llamar_pasillo_piso(int fl, int dir) {
 void llamar_pasillo(int dir) {
     int fl;
     if (emergencia) return;
-    if (modo != 2 || piso_usr == 0) { poner_msg("Primero pulsa A!"); beep(10); return; }
+    if (modo != 2 || piso_usr == 0) { poner_msg("Primero pulsa A!"); return; }
     fl = piso_usr; piso_usr = 0; modo = 0;
     llamar_pasillo_piso(fl, dir);
 }
 
 void encolar_destino_cabina(int w, int num) {
     if (w < 0 || w > 2 || emergencia) return;
-    if (num < 1 || num > num_pisos) { poner_msg("ERROR:No existe!"); beep(18); return; }
+    if (num < 1 || num > num_pisos) { poner_msg("ERROR:No existe!"); return; }
     if (num == piso[w]) { msg_elev(-1, "Ya en Piso 00!  ", 11, num); return; }
 
     unsigned char nueva = ((paradas[w][num] & BIT_DEST) == 0);
@@ -628,14 +644,23 @@ void procesar_tecla(char k) {
     if (k == '*') {
         emergencia = !emergencia;
         modo = 0; buf_len = 0; buf[0] = '\0'; piso_usr = 0;
-        if (emergencia) beep(25);
-        else { buzz_on = 0; LATBbits.LATB5 = 0; cont_buzz = 0; poner_msg("Sistema normal  "); }
+        if (emergencia) {
+            parpadeo = 1;
+            cont_parp = 0;
+            buzz_half = 6; // Tono suave ~833 Hz solo en emergencia
+            buzz_cnt = 0;
+#if !BUZZER_PASIVO
+            LATBbits.LATB5 = 1;
+#endif
+        } else {
+            beep_off();
+            poner_msg("Sistema normal  ");
+        }
         UART_EmitEmg(emergencia);
         UART_EnviarEstado();
         return;
     }
     if (emergencia) return;
-    beep(4);
 
     if (k == 'A') { modo = 1; buf_len = 0; buf[0] = '\0'; piso_usr = 0; return; }
 
@@ -651,12 +676,13 @@ void procesar_tecla(char k) {
     }
 
     if (k == '#') {
+        if (buf_len == 0) return; // Ignora '#' vacio sin borrar modo ni disparar buzzer
         num = (buf_len == 1) ? (buf[0] - '0')
-            : (buf_len == 2) ? ((buf[0] - '0') * 10 + (buf[1] - '0')) : 0;
+            : ((buf[0] - '0') * 10 + (buf[1] - '0'));
         buf_len = 0; buf[0] = '\0';
 
         if (modo == 1) {
-            if (num < 1 || num > num_pisos) { modo = 0; poner_msg("ERROR:No existe!"); beep(18); }
+            if (num < 1 || num > num_pisos) { modo = 0; poner_msg("ERROR:No existe!"); }
             else { piso_usr = num; modo = 2; msg_elev(-1, "P00: SUBIR/BAJAR", 1, num); }
         } else if (modo == 0 && (w = elev_esperando()) >= 0) {
             encolar_destino_cabina(w, num);
@@ -669,7 +695,7 @@ void procesar_tecla(char k) {
         if (estado[e] != MOVIENDO) {
             if (estado[e] == LIBRE || estado[e] == LLEGO) { estado[e] = LLEGO; reloj_puerta[e] = T_BAJAR_PASAJ; }
             else if (reloj_puerta[e] > 0) reloj_puerta[e] = T_ENCOLAR;
-            msg_elev(e, "E1 Puerta ABIER.", -1, 0); beep(7);
+            msg_elev(e, "E1 Puerta ABIER.", -1, 0);
             UART_EnviarEstado();
         }
     } else if (k == 'C') {
@@ -684,7 +710,6 @@ void procesar_tecla(char k) {
                 estado[e] = LIBRE; direccion[e] = QUIETO;
                 msg_elev(e, "E1 Puerta CERRA.", -1, 0);
             }
-            beep(7);
             UART_EnviarEstado();
         }
     } else if (k == 'D') {
@@ -749,7 +774,6 @@ void atender_llegada(int e) {
 
     objetivo[e] = 0;
     elev_activo = e;
-    beep(12);
 
     if (had_pickup) {
         estado[e] = ESPERA_DEST;
@@ -771,10 +795,15 @@ void actualizar_todo(void) {
 
     if (++cont_parp >= T_PARPADEO) { cont_parp = 0; parpadeo = !parpadeo; }
     if (emergencia) {
-        buzz_on = parpadeo;
-        if (!buzz_on) LATBbits.LATB5 = 0;
+#if BUZZER_PASIVO
+        // Unico momento en que suena el buzzer: tono suave ~833 Hz sincronizado con LEDs rojos
+        buzz_half = parpadeo ? 6 : 0;
+        if (!parpadeo) { LATBbits.LATB5 = 0; buzz_cnt = 0; }
+#else
+        LATBbits.LATB5 = parpadeo;
+#endif
     } else {
-        if (cont_buzz > 0 && --cont_buzz == 0) { buzz_on = 0; LATBbits.LATB5 = 0; }
+        beep_off();
 
         for (e = 0; e < 3; e++) {
             if (estado[e] == LLEGO) {
@@ -839,8 +868,9 @@ void actualizar_todo(void) {
         } else if (modo == 2) {
             strcpy(l2, "P00: SUBIR/BAJAR"); poner_2d(&l2[1], piso_usr);
         } else if (w >= 0) {
-            if (strncmp(msg_lcd, "ERROR:No existe!", 16) == 0 && buf_len == 0) strcpy(l2, "ERROR:No existe!");
-            else if (encolados[w] > 0 && buf_len == 0) {
+            if ((strncmp(msg_lcd, "ERROR:No existe!", 16) == 0 || strncmp(msg_lcd, "Ya en Piso ", 11) == 0) && buf_len == 0) {
+                memcpy(l2, msg_lcd, 17);
+            } else if (encolados[w] > 0 && buf_len == 0) {
                 strcpy(l2, "E1 Q:00 0s C=Ir ");
                 l2[1] = dig(w + 1);
                 poner_2d(&l2[5], contar_destinos(w));
@@ -919,10 +949,29 @@ void UART_ProcessRx(void) {
 
 // ===================== 7. MAIN =====================
 void main(void) {
-    OSCCONbits.IRCF = 0b111;    // 8 MHz interno
-    ADCON0 = 0x00; ADCON1 = 0x0F; CMCON = 0x07; SPPCON = 0x00; // Todos digitales
+    // 1. Oscilador interno 8 MHz estable (Datasheet PIC18F4550 Sec. 2.4.1, Reg 2-2 OSCCON)
+    OSCCON = 0x72;                  // IRCF=111 (8 MHz), SCS=10 (bloque interno)
+    while (!OSCCONbits.IOFS);       // Esperar estabilizacion antes de iniciar LCD/UART
 
-    // Direcciones Elevador_v2 (0 = Salida, 1 = Entrada)
+    // 2. Deshabilitar TODOS los perifericos multiplexados en PORTA/B/C/D/E (Tabla 4-4 y Sec. 10)
+    ADCON0  = 0x00;                 // ADC apagado
+    ADCON1  = 0x0F;                 // AN0..AN12 digitales (RA0..RA3, RA5, RE0..RE2, RB0..RB4)
+    CMCON   = 0x07;                 // Comparadores apagados (RA0..RA5 digitales)
+    CVRCON  = 0x00;                 // Referencia de voltaje apagada (RA2)
+    SPPCON  = 0x00;                 // Streaming Parallel Port apagado (RD0..RD7, RE0..RE2, RB4)
+    SPPCFG  = 0x00;
+    UCON    = 0x00;                 // USB apagado (RA4/RCV, RB2/VMO, RB3/VPO, RC1/UOE)
+    UCFG    = 0x00;                 // UTRDIS=0 (Nota 1 Reg 17-2: no activar UOE en RC1)
+    T0CON   = 0x00;                 // Timer0 apagado (en POR es 0xFF con T0CKI en RA4!)
+    T1CON   = 0x00;                 // Timer1 apagado (RC0/RC1)
+    CCP1CON = 0x00;                 // ECCP1 apagado (RC2, RD5..RD7)
+    CCP2CON = 0x00;                 // CCP2 apagado (RC1/RB3)
+    SSPCON1 = 0x00;                 // MSSP apagado (RB0/RB1/RA5/RC7)
+    HLVDCON = 0x00;                 // HLVD apagado (RA5)
+    INTCON2bits.RBPU = 1;           // Pull-ups internos PORTB deshabilitados (R6/R7 10k externos)
+    INTCONbits.RBIE  = 0;           // Sin interrupcion por cambio en RB4..RB7
+
+    // 3. Direcciones Elevador_v2 (0 = Salida, 1 = Entrada)
     // RA0..RA3=filas teclado, RA4..RA5=cols 1-2 teclado, RA6=LED Amarillo E1 (D9)
     TRISA = 0b00111111;
     // RB0=LCD D4, RB1=LCD D5, RB2=LCD D7, RB3=Btn BAJAR, RB4=Btn SUBIR, RB5=Buzzer, RB6/RB7=PICkit3
@@ -946,52 +995,88 @@ void main(void) {
     UART_EnviarEstado();
 
     while (1) {
+        // Teclado 4x4 con antirrebote no bloqueante (2 muestras estables = 20 ms + bloqueo 60 ms)
+        if (deb_tecla > 0) deb_tecla--;
         char t = leer_teclado();
-        if (t != 0 && t != tecla_ant) procesar_tecla(t);
-        tecla_ant = t;
+        if (t == 0) {
+            tecla_ant = 0;
+            tecla_cand = 0;
+            tecla_cnt = 0;
+        } else if (t == tecla_cand) {
+            if (tecla_cnt < 2) tecla_cnt++;
+            if (tecla_cnt == 2 && t != tecla_ant && deb_tecla == 0) {
+                procesar_tecla(t);
+                tecla_ant = t;
+                deb_tecla = 6;
+            }
+        } else {
+            tecla_cand = t;
+            tecla_cnt = 1;
+        }
 
-        // Botones de pasillo Elevador_v2 con antirrebote (30 ms delay + 150 ms bloqueo):
+        // Botones de pasillo Elevador_v2 con antirrebote NO bloqueante (2 muestras = 20 ms + 150 ms bloqueo):
         // RB4 (izq, R6) = SUBIR | RB3 (der, R7) = BAJAR
         if (deb_subir > 0) deb_subir--;
-        if (PORTBbits.RB4 == 0 && subir_ant == 1 && deb_subir == 0) {
-            __delay_ms(30);
-            if (PORTBbits.RB4 == 0) {
+        if (PORTBbits.RB4 == 0) {
+            if (subir_low < 2) subir_low++;
+            if (subir_low == 2 && subir_ant == 1 && deb_subir == 0) {
                 llamar_pasillo(SUBIENDO);
                 deb_subir = 15;
                 subir_ant = 0;
             }
-        } else if (PORTBbits.RB4 == 1) {
+        } else {
+            subir_low = 0;
             subir_ant = 1;
         }
 
         if (deb_bajar > 0) deb_bajar--;
-        if (PORTBbits.RB3 == 0 && bajar_ant == 1 && deb_bajar == 0) {
-            __delay_ms(30);
-            if (PORTBbits.RB3 == 0) {
+        if (PORTBbits.RB3 == 0) {
+            if (bajar_low < 2) bajar_low++;
+            if (bajar_low == 2 && bajar_ant == 1 && deb_bajar == 0) {
                 llamar_pasillo(BAJANDO);
                 deb_bajar = 15;
                 bajar_ant = 0;
             }
-        } else if (PORTBbits.RB3 == 1) {
+        } else {
+            bajar_low = 0;
             bajar_ant = 1;
         }
 
-        // Ciclo de 10 ms con bombeo UART y onda cuadrada de 2 kHz en RB5 para buzzer pasivo
+        // Ciclo de 10 ms con bombeo continuo UART y generador de tonos amigables en RB5
         for (int ms = 0; ms < 10; ms++) {
             UART_PumpTx();
             UART_ProcessRx();
-            if (buzz_on) LATBbits.LATB5 = !LATBbits.LATB5; else LATBbits.LATB5 = 0;
-            __delay_us(250);
-            if (buzz_on) LATBbits.LATB5 = !LATBbits.LATB5;
-            __delay_us(250);
+#if BUZZER_PASIVO
+            // Pasos de ~100 us (10 por ms): tonos musicales suaves (833 Hz / 625 Hz / 416 Hz)
+            for (unsigned char t100 = 0; t100 < 10; t100++) {
+                if (buzz_half > 0) {
+                    if (++buzz_cnt >= buzz_half) {
+                        buzz_cnt = 0;
+                        LATBbits.LATB5 = !LATBbits.LATB5;
+                    }
+                } else {
+                    LATBbits.LATB5 = 0;
+                    buzz_cnt = 0;
+                }
+                __delay_us(90);
+                if (t100 == 4) UART_PumpTx();
+            }
+#else
+            __delay_us(500);
             UART_PumpTx();
-            if (buzz_on) LATBbits.LATB5 = !LATBbits.LATB5;
-            __delay_us(250);
-            if (buzz_on) LATBbits.LATB5 = !LATBbits.LATB5;
-            __delay_us(250);
+            __delay_us(500);
+#endif
         }
 
         actualizar_todo();
-        if (++cont_uart >= 25) { cont_uart = 0; UART_EnviarEstado(); }
+        if (++cont_uart >= 25) {
+            cont_uart = 0;
+            UART_EnviarEstado();
+            if (prev_l2[0] != '\0' && UART_TxFree() >= 22U) {
+                UART_PutStr("L,");
+                UART_PutStr(prev_l2);
+                UART_PutStr("\r\n");
+            }
+        }
     }
 }

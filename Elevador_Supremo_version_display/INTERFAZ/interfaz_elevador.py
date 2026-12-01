@@ -214,6 +214,7 @@ class InterfazElevadorApp:
         # Cola serializada UART y debounce de cambio de pisos
         self.tx_queue = deque()
         self.rx_buffer = ""
+        self._rx_frames_count = 0
         self._pending_n_value = None
         self._pending_n_until = 0.0
         self._pic_synced_n = False
@@ -238,6 +239,7 @@ class InterfazElevadorApp:
         # LCD espejo
         self.lcd_line1_txt = "1:01  2:06  3:12"
         self.lcd_line2_txt = "Listo (LOOK 3E) "
+        self._pic_lcd2_txt = ""
         self.last_status_msg = "Listo (LOOK 3E)"
 
         # Seguimiento ordenado de peticiones (aros graduados + flujo)
@@ -1159,6 +1161,7 @@ class InterfazElevadorApp:
             self.connected = True
             self.mode_var.set("PIC UART (COM)")
             self.rx_buffer = ""
+            self._rx_frames_count = 0
             self.tx_queue.clear()
             self._pic_synced_n = False
             self._pending_n_value = None
@@ -1166,6 +1169,7 @@ class InterfazElevadorApp:
             self.kp_mode = 0
             self.kp_buf = ""
             self.kp_floor = 0
+            self._pic_lcd2_txt = ""
             self.active_requests.clear()
             self.btn_connect.configure(text=f"DESCONECTAR ({port})", bg=PAL["btn_red"], activebackground="#ba3435")
             self._set_conn_pill(f"● {port}", PAL["green"], "#13361e")
@@ -1382,10 +1386,22 @@ class InterfazElevadorApp:
             self._disconnect()
 
     def _parse_uart_line(self, line: str):
+        if line.startswith("S,") or line.startswith("E,"):
+            self._rx_frames_count += 1
+            if self._rx_frames_count == 1:
+                self._log_uart(f"RX <- Enlace confirmado con PIC18F4550 ({line[:28]}...)")
+                if self.connected and self.ser is not None:
+                    self.lbl_conn_banner.configure(
+                        text=f"● ENLAZADO CON PIC18F4550 ({self.ser.port} · RX ACTIVO)",
+                        fg=PAL["green"], bg="#dff2e6" if self.theme_name == "day" else "#13361e"
+                    )
         if line.startswith("S,"):
             self._parse_state_frame(line)
         elif line.startswith("E,"):
             self._parse_event_frame(line)
+        elif line.startswith("L,"):
+            self._pic_lcd2_txt = line[2:18].ljust(16)
+            self.lcd_line2_txt = self._pic_lcd2_txt
 
     def _parse_event_frame(self, line: str):
         parts = line.split(",")
@@ -1488,12 +1504,15 @@ class InterfazElevadorApp:
             else:
                 d_ch = [self._dir_char_for(i) for i in range(3)]
                 self.lcd_line1_txt = f"1:{self.floors[0]:02d}{d_ch[0]} 2:{self.floors[1]:02d}{d_ch[1]} 3:{self.floors[2]:02d}{d_ch[2]}"
-                w_idx = next((i for i in range(3) if self.states[i] == "W"), -1)
-                if w_idx >= 0:
-                    cnt = sum(1 for r in self.active_requests if r.elev == w_idx and r.kind == "C")
-                    self.lcd_line2_txt = f"E{w_idx + 1} Abierto Q:{cnt:02d}"
+                if self._pic_lcd2_txt:
+                    self.lcd_line2_txt = self._pic_lcd2_txt
                 else:
-                    self.lcd_line2_txt = f"PIC Vivo Q:{len(self.active_requests):02d}   "
+                    w_idx = next((i for i in range(3) if self.states[i] == "W"), -1)
+                    if w_idx >= 0:
+                        cnt = sum(1 for r in self.active_requests if r.elev == w_idx and r.kind == "C")
+                        self.lcd_line2_txt = f"E{w_idx + 1} Abierto Q:{cnt:02d}"
+                    else:
+                        self.lcd_line2_txt = f"PIC Vivo Q:{len(self.active_requests):02d}   "
         except ValueError:
             pass
 
@@ -1514,6 +1533,8 @@ class InterfazElevadorApp:
                         self._register_enqueue(e, f, "C")
 
         for r in list(self.active_requests):
+            if r.floor > 20:
+                continue
             cat = "PK" if r.kind in ("U", "D") else "DS"
             if (r.elev, r.floor, cat) not in expected_pairs:
                 self._register_dequeue(r.elev, r.floor, r.kind, "sync PIC")
