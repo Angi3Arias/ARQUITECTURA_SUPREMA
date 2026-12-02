@@ -234,15 +234,21 @@ class InterfazElevadorApp:
         self.blink_on = True
         self._blink_counter = 0
 
-        # LCD espejo
+        # LCD espejo y pantalla de bienvenida (Homero 2 s)
         self.lcd_line1_txt = "1:01  2:06  3:12"
         self.lcd_line2_txt = "Listo (LOOK 3E) "
         self._pic_lcd2_txt = ""
         self.last_status_msg = "Listo (LOOK 3E)"
+        self._splash_until = time.time() + 2.4
+        self._splash_visible = False
 
-        # Seguimiento ordenado de peticiones (aros graduados + flujo)
+        # Seguimiento ordenado de peticiones (aros graduados + flujo) y pasajeros pixel-art (max 13/elev)
         self.req_seq = 0
         self.active_requests: list[RequestItem] = []
+        self.cab_passengers: list[list[dict]] = [[], [], []]
+        self._pax_variant_seq = 0
+        self._cap_alert_until = 0.0
+        self._cap_alert_text = ""
         self.total_enqueued = 0
         self.total_dequeued = 0
         self.lane_flash = [("", 0.0), ("", 0.0), ("", 0.0)]
@@ -404,6 +410,11 @@ class InterfazElevadorApp:
         )
         self.lbl_emg_banner.pack(anchor="e", padx=10, pady=(4, 0))
 
+        self.lbl_cap_alert = tk.Label(
+            self.tower_frame, text="", font=("Segoe UI", 8, "bold"),
+            fg="#ffffff", bg="#b81d24", padx=8, pady=4, wraplength=460, justify="center"
+        )
+
         self.bld_canvas = tk.Canvas(self.tower_frame, bg=PAL["bg_canvas"], highlightthickness=0)
         self.bld_canvas.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         self.bld_canvas.bind("<Configure>", lambda _e: self._draw_building())
@@ -529,17 +540,19 @@ class InterfazElevadorApp:
             lambda e: (self.ctl_canvas.itemconfig(self._ctl_win_id, width=e.width), _sync_ctl_scroll())
         )
 
-        # Tarjeta: LCD Espejo 16x2
+        # Tarjeta: LCD Espejo 16x2 (con bienvenida pixel-art Homero)
         c_lcd = self._make_card(tab_c, "PANTALLA LCD")
-        lcd_scr = tk.Frame(c_lcd, bg="#9be04a", padx=8, pady=5,
-                           highlightbackground="#1f6f3d", highlightthickness=2)
-        lcd_scr.pack(fill="x")
-        self.lbl_lcd1 = tk.Label(lcd_scr, text=self.lcd_line1_txt, font=("Consolas", 11, "bold"),
+        self.lcd_scr = tk.Frame(c_lcd, bg="#9be04a", padx=8, pady=5,
+                                highlightbackground="#1f6f3d", highlightthickness=2)
+        self.lcd_scr.pack(fill="x")
+        self.lcd_splash_cv = tk.Canvas(self.lcd_scr, height=44, bg="#9be04a", highlightthickness=0)
+        self.lbl_lcd1 = tk.Label(self.lcd_scr, text=self.lcd_line1_txt, font=("Consolas", 11, "bold"),
+                                 fg="#152b07", bg="#9be04a", anchor="w")
+        self.lbl_lcd2 = tk.Label(self.lcd_scr, text=self.lcd_line2_txt, font=("Consolas", 11, "bold"),
                                  fg="#152b07", bg="#9be04a", anchor="w")
         self.lbl_lcd1.pack(fill="x")
-        self.lbl_lcd2 = tk.Label(lcd_scr, text=self.lcd_line2_txt, font=("Consolas", 11, "bold"),
-                                 fg="#152b07", bg="#9be04a", anchor="w")
         self.lbl_lcd2.pack(fill="x")
+        self._draw_lcd_homer_splash()
 
         # Tarjeta: Botones de pasillo + Teclado 4x4
         c_kp = self._make_card(tab_c, "CONTROL")
@@ -821,6 +834,38 @@ class InterfazElevadorApp:
         self._invalidate_views()
         self._draw_all_initial()
 
+    def _draw_lcd_homer_splash(self):
+        c = self.lcd_splash_cv
+        c.delete("all")
+        homer = [
+            "....#####......",
+            "...#.#.#.#.....",
+            "...#######.....",
+            "..#.......#....",
+            ".#.........#...",
+            ".#.........#...",
+            ".###.###...#...",
+            "#...#...#..###.",
+            "#.#.#.#.#..#..#",
+            "#.##....#..###.",
+            ".#######....#..",
+            ".#.......#.##..",
+            "#.........#.#..",
+            "########..#.#..",
+            ".##......#..#..",
+            "...######...#..",
+        ]
+        px = 2.4
+        ox, oy = 24, 3
+        for r, row in enumerate(homer):
+            ry = oy + r * px + (2 if r >= 8 else 0)
+            for col_i, ch in enumerate(row):
+                if ch == "#":
+                    rx = ox + col_i * px + (col_i // 5) * 3
+                    c.create_rectangle(rx, ry, rx + px - 0.3, ry + px - 0.3, fill="#152b07", outline="")
+        c.create_text(82, 13, text="ELEVADOR", fill="#152b07", font=("Consolas", 11, "bold"), anchor="w")
+        c.create_text(82, 33, text="SUPREMO!", fill="#152b07", font=("Consolas", 11, "bold"), anchor="w")
+
     def _draw_all_initial(self):
         self._draw_building()
         self._draw_legend()
@@ -849,10 +894,37 @@ class InterfazElevadorApp:
         self.algo_stage_until = time.time() + hold_sec
         self._last_algo_sig = None
 
+    def _elev_pax_count(self, elev: int) -> int:
+        return sum(1 for p in self.cab_passengers[elev] if p["exit_at"] is None)
+
+    def _show_capacity_alert(self, elev: int):
+        msg = f"⚠ E{elev + 1} excedió la capacidad máxima (13 personas). Hasta que se desocupe podrá subir otro pasajero."
+        self._cap_alert_text = msg
+        self._cap_alert_until = time.time() + 5.0
+        self.last_status_msg = f"E{elev + 1} LLENO (13/13)"
+        self._log_flow("emg", msg)
+        self._log_uart(f"! E{elev + 1} lleno (13/13): espera a que baje un pasajero.")
+        self._invalidate_views()
+
+    def _add_passenger(self, elev: int, floor: int) -> bool:
+        if self._elev_pax_count(elev) >= 13:
+            self._show_capacity_alert(elev)
+            return False
+        var = self._pax_variant_seq % 4
+        self._pax_variant_seq += 1
+        self.cab_passengers[elev].append({"floor": floor, "variant": var, "exit_at": None})
+        return True
+
     def _register_enqueue(self, elev: int, floor: int, kind: str) -> RequestItem:
         for r in self.active_requests:
             if r.elev == elev and r.floor == floor and r.kind == kind:
+                if kind == "C":
+                    self._add_passenger(elev, floor)
+                    self._invalidate_views()
                 return r
+        if kind == "C":
+            if not self._add_passenger(elev, floor):
+                return RequestItem(req_id=0, elev=elev, floor=floor, kind=kind)
         self.req_seq += 1
         item = RequestItem(req_id=self.req_seq, elev=elev, floor=floor, kind=kind)
         self.active_requests.append(item)
@@ -877,6 +949,11 @@ class InterfazElevadorApp:
         self.active_requests = kept
 
         if removed:
+            if kind in ("C", "*"):
+                now_t = time.time()
+                for p in self.cab_passengers[elev]:
+                    if p["floor"] == floor and p["exit_at"] is None:
+                        p["exit_at"] = now_t + 1.0
             self.total_dequeued += len(removed)
             self.lane_flash[elev] = ("-DES", time.time() + 1.3)
             ids = ",".join(f"#{r.req_id}" for r in removed)
@@ -889,6 +966,8 @@ class InterfazElevadorApp:
         for r in self.active_requests:
             (kept if r.floor <= n else removed).append(r)
         self.active_requests = kept
+        for e_i in range(3):
+            self.cab_passengers[e_i] = [p for p in self.cab_passengers[e_i] if p["floor"] <= n]
         if removed:
             pisos = ", ".join(f"P{r.floor:02d}" for r in removed)
             self._log_flow("prune", f"✕ PODAR (N={n}): eliminadas {pisos}")
@@ -1129,6 +1208,7 @@ class InterfazElevadorApp:
             self.kp_floor = 0
             self._pic_lcd2_txt = ""
             self.active_requests.clear()
+            self.cab_passengers = [[], [], []]
             self.btn_connect.configure(text=f"DESCONECTAR ({port})", bg=PAL["btn_red"], activebackground="#ba3435")
             self._set_conn_pill(f"● {port}", PAL["green"], "#13361e")
             self.lbl_conn_banner.configure(
@@ -1203,6 +1283,9 @@ class InterfazElevadorApp:
 
         if self.connected:
             target_e = next((i for i in range(3) if self.states[i] == "W"), 0)
+            if self._elev_pax_count(target_e) >= 13:
+                self._show_capacity_alert(target_e)
+                return
             self._queue_tx(f"D:{target_e + 1},{fl:02d}\n")
             self._log_uart(f"TX -> D:{target_e + 1},{fl:02d}")
             self._set_algo_stage(3, 1.5)
@@ -1319,6 +1402,7 @@ class InterfazElevadorApp:
 
     def _reset_system(self):
         self.active_requests.clear()
+        self.cab_passengers = [[], [], []]
         self.req_seq = 0
         self.total_enqueued = 0
         self.total_dequeued = 0
@@ -1347,6 +1431,7 @@ class InterfazElevadorApp:
             self._sync_from_sim()
 
         self._log_flow("info", "↻ Sistema reiniciado.")
+        self._splash_until = time.time() + 2.2
         self._invalidate_views()
 
     # ===================== LECTURA Y PARSEO UART DEL PIC =====================
@@ -1438,6 +1523,8 @@ class InterfazElevadorApp:
                 act = (parts[2] == "1")
                 self.emergency = act
                 self._log_flow("emg", "! EMERGENCIA activada." if act else "✓ Emergencia desactivada.")
+            elif ev == "BL" and len(parts) >= 3:
+                self.blink_on = (parts[2].strip() == "1")
             elif ev == "RST":
                 self.active_requests.clear()
                 self._log_flow("info", "PIC reiniciado.")
@@ -1489,6 +1576,8 @@ class InterfazElevadorApp:
             self.emergency = (parts[4].strip() == "1")
             if len(parts) >= 12:
                 self._reconcile_stop_masks(parts[6:12], n_active)
+            if len(parts) >= 13:
+                self.blink_on = (parts[12].strip() == "1")
 
             if self.emergency:
                 self.lcd_line1_txt = "!! EMERGENCIA !!"
@@ -1706,6 +1795,10 @@ class InterfazElevadorApp:
         if self.emergency:
             return
         e = self._sim_current_waiting() or self.sim_elevs[self.sim_active_idx]
+        if self._elev_pax_count(e.idx - 1) >= 13:
+            self._show_capacity_alert(e.idx - 1)
+            self._sync_from_sim()
+            return
         if dest == e.floor:
             self.last_status_msg = f"Ya en Piso {dest:02d}!"
             return
@@ -1955,10 +2048,11 @@ class InterfazElevadorApp:
 
     # ===================== BUCLE PRINCIPAL (30 FPS) =====================
     def _tick(self):
-        self._blink_counter += 1
-        if self._blink_counter >= 10:
-            self._blink_counter = 0
-            self.blink_on = not self.blink_on
+        if not self.connected:
+            self._blink_counter += 1
+            if self._blink_counter >= 10:
+                self._blink_counter = 0
+                self.blink_on = not self.blink_on
 
         if self.connected:
             self._pump_tx()
@@ -1984,19 +2078,45 @@ class InterfazElevadorApp:
                 self.door_open_pct[i] += 0.075 if dd > 0 else -0.075
 
         now = time.time()
+        # Retirar pasajeros 1.0 s despues de llegar y abrir puerta
+        for e_i in range(3):
+            if self.cab_passengers[e_i]:
+                self.cab_passengers[e_i] = [
+                    p for p in self.cab_passengers[e_i]
+                    if p["exit_at"] is None or now < p["exit_at"]
+                ]
         if self.algo_stage != 0 and now > self.algo_stage_until:
             self.algo_stage = 4 if any(s in ("U", "D") for s in self.states) else (
                 5 if any(s in ("W", "O") for s in self.states) else 0
             )
 
-        self.lbl_lcd1.configure(text=self.lcd_line1_txt[:16].ljust(16))
-        self.lbl_lcd2.configure(text=self.lcd_line2_txt[:16].ljust(16))
+        if now < self._splash_until:
+            if not self._splash_visible:
+                self._splash_visible = True
+                self.lbl_lcd1.pack_forget()
+                self.lbl_lcd2.pack_forget()
+                self.lcd_splash_cv.pack(fill="x")
+        else:
+            if self._splash_visible:
+                self._splash_visible = False
+                self.lcd_splash_cv.pack_forget()
+                self.lbl_lcd1.pack(fill="x")
+                self.lbl_lcd2.pack(fill="x")
+            self.lbl_lcd1.configure(text=self.lcd_line1_txt[:16].ljust(16))
+            self.lbl_lcd2.configure(text=self.lcd_line2_txt[:16].ljust(16))
         self.lbl_emg_banner.configure(text="!! EMERGENCIA !!" if self.emergency else "")
+        if now < self._cap_alert_until and self._cap_alert_text:
+            self.lbl_cap_alert.configure(text=self._cap_alert_text)
+            if not self.lbl_cap_alert.winfo_ismapped():
+                self.lbl_cap_alert.pack(fill="x", padx=8, pady=(0, 4), before=self.bld_canvas)
+        elif self.lbl_cap_alert.winfo_ismapped():
+            self.lbl_cap_alert.pack_forget()
         self.lbl_kpi_enq.configure(text=f"Encoladas: {self.total_enqueued}")
         self.lbl_kpi_act.configure(text=f"Activas: {len(self.active_requests)}")
         self.lbl_kpi_deq.configure(text=f"Atendidas: {self.total_dequeued}")
 
         req_sig = tuple((r.req_id, r.elev, r.floor, r.kind) for r in self.active_requests)
+        pax_sig = tuple(tuple((p["floor"], p["variant"], p["exit_at"] is not None) for p in lst) for lst in self.cab_passengers)
         bld_sig = (
             tuple(round(p, 2) for p in self.pos),
             tuple(self.floors),
@@ -2004,6 +2124,7 @@ class InterfazElevadorApp:
             tuple(self.targets),
             tuple(round(d, 2) for d in self.door_open_pct),
             req_sig,
+            pax_sig,
             self.emergency,
             self.blink_on if (self.emergency or any(s in ("W", "O") for s in self.states)) else False,
             self.num_floors.get(),
@@ -2197,23 +2318,176 @@ class InterfazElevadorApp:
             c.create_rectangle(cab_x1, cab_y1, cab_x2, cab_y2,
                                fill=PAL["cab_body"], outline=border, width=1.8)
 
-            # Puertas que se abren y cierran suavemente (interior iluminado)
+            # Puertas solidas deslizantes: cuando cierra cubre a los pasajeros; al abrir los revela
             dp = self.door_open_pct[idx]
+            pax_list = self.cab_passengers[idx]
             inner_w = max(6.0, cab_w - 6.0)
-            open_w = inner_w * 0.74 * dp
+            open_w = inner_w * 0.84 * dp
             if open_w > 1.5:
                 c.create_rectangle(cx - open_w / 2.0, cab_y1 + 2.5, cx + open_w / 2.0, cab_y2 - 2.5,
                                    fill=PAL["cab_lit"], outline="")
 
+                # Dibujar pasajeros pixel-art DENTRO de la cabina (detras de las hojas de puerta)
+                if pax_list:
+                    vis_pax = pax_list[:13]
+                    n_vis = len(vis_pax)
+                    usable_h = max(10.0, cab_h - 5.0)
+                    full_open_w = inner_w * 0.84
+                    if n_vis <= 6:
+                        max_w_each = (full_open_w - 4.0) / max(1, n_vis)
+                        spr_h = max(8.0, min(usable_h, max_w_each * (13.0 / 7.0), 32.0))
+                        spr_w = spr_h * (7.0 / 13.0)
+                        spacing = min(spr_w + 2.5, (full_open_w - 4.0) / max(1, n_vis))
+                        start_x = cx - spacing * (n_vis - 1) / 2.0
+                        for pk_i, p_obj in enumerate(vis_pax):
+                            self._draw_passenger_sprite(c, start_x + pk_i * spacing, cab_y2 - 2.5, spr_h, p_obj["variant"])
+                    else:
+                        back_row = vis_pax[:7]
+                        front_row = vis_pax[7:]
+                        cols_max = max(len(back_row), len(front_row))
+                        max_w_each = (full_open_w - 4.0) / max(1, cols_max)
+                        spr_h = max(7.0, min(usable_h * 0.72, max_w_each * (13.0 / 7.0), 22.0))
+                        spr_w = spr_h * (7.0 / 13.0)
+                        y_front = cab_y2 - 2.5
+                        y_back = max(cab_y1 + 2.5 + spr_h, y_front - usable_h * 0.28)
+                        for row_pax, ry in ((back_row, y_back), (front_row, y_front)):
+                            cnt_r = len(row_pax)
+                            sp_r = min(spr_w + 1.5, (full_open_w - 4.0) / max(1, cnt_r))
+                            sx_r = cx - sp_r * (cnt_r - 1) / 2.0
+                            for pk_i, p_obj in enumerate(row_pax):
+                                self._draw_passenger_sprite(c, sx_r + pk_i * sp_r, ry, spr_h, p_obj["variant"])
+
+            # Hojas solidas de puerta ENCIMA (se cierran por completo al viajar)
             door_w = max(2.5, (inner_w - open_w) / 2.0)
             c.create_rectangle(cab_x1 + 3, cab_y1 + 2.5, cab_x1 + 3 + door_w, cab_y2 - 2.5,
                                fill=PAL["cab_door"], outline=PAL["cab_door_bd"], width=1)
             c.create_rectangle(cab_x2 - 3 - door_w, cab_y1 + 2.5, cab_x2 - 3, cab_y2 - 2.5,
                                fill=PAL["cab_door"], outline=PAL["cab_door_bd"], width=1)
 
-            lbl_sz = max(7, int(min(10, cab_h * 0.36)))
-            c.create_text(cx, (cab_y1 + cab_y2) / 2.0, text=f"E{idx + 1}",
-                          fill=PAL["cab_txt"], font=("Segoe UI", lbl_sz, "bold"), anchor="center")
+            if open_w > 6.0 and pax_list:
+                c.create_text(cab_x1 + 5, cab_y1 + 8, text=f"E{idx + 1}",
+                              fill=PAL["cab_txt"], font=("Segoe UI", 6, "bold"), anchor="w")
+                if len(pax_list) > 13:
+                    c.create_text(cab_x2 - 4, cab_y1 + 8, text=f"+{len(pax_list) - 13}",
+                                  fill=PAL["btn_blue"], font=("Consolas", 6, "bold"), anchor="e")
+            else:
+                lbl_sz = max(7, int(min(10, cab_h * 0.36)))
+                c.create_text(cx, (cab_y1 + cab_y2) / 2.0, text=f"E{idx + 1}",
+                              fill=PAL["cab_txt"], font=("Segoe UI", lbl_sz, "bold"), anchor="center")
+
+    def _draw_passenger_sprite(self, c: tk.Canvas, cx: float, y_bot: float, height: float, variant: int):
+        """Dibuja uno de los 4 pixel arts de pasajero (7x13) escalado limpiamente."""
+        # Paletas exactas de los 4 personajes adjuntos
+        sprites = [
+            # 0: Rubio con traje negro, camisa azul claro y corbata cafe
+            (
+                {
+                    "H": "#d8aa6e", "S": "#f7c2b0", "K": "#111111", "R": "#ee8d8d",
+                    "B": "#5ea7f5", "T": "#5e2b0d", "C": "#111111", "P": "#111111",
+                },
+                [
+                    ".HHHHH.",
+                    ".HHHHH.",
+                    ".SHKHS.",
+                    ".RSSSR.",
+                    ".BBTBB.",
+                    "CCTTTCC",
+                    "CCCCCCC",
+                    "CCCCCCC",
+                    "BCCCCCB",
+                    "S.PPP.S",
+                    "..P.P..",
+                    "..P.P..",
+                    ".PP.PP.",
+                ],
+            ),
+            # 1: Cabello cafe oscuro, camisa azul y corbata cafe
+            (
+                {
+                    "H": "#4a250a", "S": "#f7c2b0", "K": "#111111", "R": "#ee8d8d",
+                    "B": "#5ea7f5", "T": "#6b310e", "P": "#111111",
+                },
+                [
+                    ".HHHHH.",
+                    ".HHHHH.",
+                    ".SHKHS.",
+                    ".RSSSR.",
+                    ".BBTBB.",
+                    "BBBTBBB",
+                    "BBBTBBB",
+                    "BBBBBBB",
+                    "BBBBBBB",
+                    "S.PPP.S",
+                    "..P.P..",
+                    "..P.P..",
+                    ".PP.PP.",
+                ],
+            ),
+            # 2: Rubio, camisa azul y corbata cafe
+            (
+                {
+                    "H": "#d8aa6e", "S": "#f7c2b0", "K": "#111111", "R": "#ee8d8d",
+                    "B": "#5ea7f5", "T": "#6b310e", "P": "#111111",
+                },
+                [
+                    ".HHHHH.",
+                    ".HHHHH.",
+                    ".SHKHS.",
+                    ".RSSSR.",
+                    ".BBTBB.",
+                    "BBBTBBB",
+                    "BBBTBBB",
+                    "BBBBBBB",
+                    "BBBBBBB",
+                    "S.PPP.S",
+                    "..P.P..",
+                    "..P.P..",
+                    ".PP.PP.",
+                ],
+            ),
+            # 3: Cabello rojo vino, vestido cafe oliva con cinturon negro
+            (
+                {
+                    "H": "#7d0c0c", "S": "#f7c2b0", "K": "#111111", "R": "#ee8d8d",
+                    "W": "#ffffff", "D": "#5c430d", "E": "#1e1e1e",
+                },
+                [
+                    ".HHHHH.",
+                    "HHHHHHH",
+                    "HSHKHSH",
+                    "HRSSSRH",
+                    "..EEE..",
+                    ".DDWDD.",
+                    "DDDDDDD",
+                    "DDDDDDD",
+                    "DEEEEED",
+                    "SDDDDDS",
+                    "..S.S..",
+                    "..S.S..",
+                    "..D.D..",
+                ],
+            ),
+        ]
+        palette, rows = sprites[variant % 4]
+        ps = height / 13.0
+        x0 = cx - (7.0 * ps) / 2.0
+        y0 = y_bot - height
+        for r_i, row in enumerate(rows):
+            col_i = 0
+            while col_i < 7:
+                ch = row[col_i]
+                if ch == ".":
+                    col_i += 1
+                    continue
+                end_i = col_i + 1
+                while end_i < 7 and row[end_i] == ch:
+                    end_i += 1
+                c.create_rectangle(
+                    x0 + col_i * ps, y0 + r_i * ps,
+                    x0 + end_i * ps, y0 + (r_i + 1) * ps,
+                    fill=palette[ch], outline=""
+                )
+                col_i = end_i
 
     def _draw_queue_lanes(self):
         c = self.queue_canvas

@@ -163,6 +163,47 @@ void LCD_Init(void) {
     LCD_Byte(0x28, 0); LCD_Byte(0x0C, 0); LCD_Byte(0x06, 0); LCD_Byte(0x01, 0);
 }
 
+// 6 caracteres CGRAM (3x2) para el pixel art de Homero en el LCD 16x2
+const unsigned char HOMERO_CGRAM[6][8] = {
+    {0x01, 0x02, 0x03, 0x04, 0x08, 0x08, 0x0E, 0x11}, // Char 0 (Arriba-Izq)
+    {0x1E, 0x15, 0x1F, 0x00, 0x00, 0x00, 0x1C, 0x02}, // Char 1 (Arriba-Cen)
+    {0x00, 0x00, 0x00, 0x10, 0x08, 0x08, 0x08, 0x0E}, // Char 2 (Arriba-Der)
+    {0x15, 0x16, 0x0F, 0x08, 0x10, 0x1F, 0x0C, 0x03}, // Char 3 (Abajo-Izq)
+    {0x0A, 0x02, 0x1C, 0x01, 0x00, 0x1C, 0x01, 0x1E}, // Char 4 (Abajo-Cen)
+    {0x09, 0x0E, 0x04, 0x0C, 0x14, 0x14, 0x04, 0x04}, // Char 5 (Abajo-Der)
+};
+
+void LCD_CargarHomero(void) {
+    unsigned char ch, row;
+    for (ch = 0; ch < 6; ch++) {
+        LCD_Byte((unsigned char)(0x40U + ((unsigned int)ch << 3)), 0);
+        for (row = 0; row < 8; row++) {
+            LCD_Byte(HOMERO_CGRAM[ch][row], 1);
+        }
+    }
+}
+
+void LCD_Bienvenida(void) {
+    static const char T1[12] = " ELEVADOR  ";
+    static const char T2[12] = " SUPREMO!  ";
+    int i;
+    LCD_CargarHomero();
+    // Fila 0: 2 espacios + Homero (0,1,2) + " ELEVADOR  "
+    LCD_Byte(0x80, 0);
+    LCD_Byte(' ', 1); LCD_Byte(' ', 1);
+    LCD_Byte(0, 1);   LCD_Byte(1, 1);   LCD_Byte(2, 1);
+    for (i = 0; i < 11; i++) LCD_Byte((unsigned char)T1[i], 1);
+    // Fila 1: 2 espacios + Homero (3,4,5) + " SUPREMO!  "
+    LCD_Byte(0xC0, 0);
+    LCD_Byte(' ', 1); LCD_Byte(' ', 1);
+    LCD_Byte(3, 1);   LCD_Byte(4, 1);   LCD_Byte(5, 1);
+    for (i = 0; i < 11; i++) LCD_Byte((unsigned char)T2[i], 1);
+
+    for (i = 0; i < 200; i++) __delay_ms(10); // 2.0 s de bienvenida
+    prev_l1[0] = '\0';
+    prev_l2[0] = '\0';
+}
+
 unsigned char UART_TxFree(void);
 void UART_PutStr(const char *s);
 
@@ -331,10 +372,17 @@ void UART_EmitEmg(unsigned char act) {
     UART_PutStr("\r\n");
 }
 
+void UART_EmitBlink(unsigned char on) {
+    if (UART_TxFree() < 9U) return;
+    UART_PutStr("E,BL,");
+    UART_PutChar(on ? '1' : '0');
+    UART_PutStr("\r\n");
+}
+
 void UART_EnviarEstado(void) {
-    // Formato: S,01I000,06U100,12O009,0,12,PK0,DS0,PK1,DS1,PK2,DS2\r\n
+    // Formato: S,01I000,06U100,12O009,0,12,PK0,DS0,PK1,DS1,PK2,DS2,BL\r\n
     int e, p;
-    if (UART_TxFree() < 72U) return;
+    if (UART_TxFree() < 75U) return;
     UART_PutStr("S,");
     for (e = 0; e < 3; e++) {
         UART_Put2d(piso[e]);
@@ -357,6 +405,8 @@ void UART_EnviarEstado(void) {
         UART_PutChar(',');
         UART_PutHex5(ds);
     }
+    UART_PutChar(',');
+    UART_PutChar(parpadeo ? '1' : '0');
     UART_PutStr("\r\n");
 }
 
@@ -567,6 +617,7 @@ void reiniciar_sistema(void) {
     poner_msg("Presiona A: Piso");
     if (UART_TxFree() >= 8U) UART_PutStr("E,RST\r\n");
     UART_EnviarEstado();
+    LCD_Bienvenida();
 }
 
 // ===================== 4. BOTONES DE PASILLO Y TECLADO =====================
@@ -816,7 +867,16 @@ void actualizar_todo(void) {
     int e, w;
     char l1[17], l2[17];
 
-    if (++cont_parp >= T_PARPADEO) { cont_parp = 0; parpadeo = !parpadeo; }
+    if (++cont_parp >= T_PARPADEO) {
+        cont_parp = 0;
+        parpadeo = !parpadeo;
+        if (emergencia ||
+            estado[0] == ESPERA_DEST || estado[0] == LLEGO ||
+            estado[1] == ESPERA_DEST || estado[1] == LLEGO ||
+            estado[2] == ESPERA_DEST || estado[2] == LLEGO) {
+            UART_EmitBlink(parpadeo);
+        }
+    }
     if (emergencia) {
 #if BUZZER_PASIVO
         // Unico momento en que suena el buzzer: tono suave ~833 Hz sincronizado con LEDs rojos
@@ -1017,6 +1077,7 @@ void main(void) {
 
     LCD_Init();
     UART_Init();
+    LCD_Bienvenida();
     actualizar_todo();
     UART_EnviarEstado();
 
