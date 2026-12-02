@@ -53,10 +53,36 @@ int cola_esp_len    = 0;
 int  modo = 0, piso_usr = 0, elev_activo = 0, buf_len = 0;
 char buf[3] = "";
 
-// Emergencia, parpadeo y buzzer en RB5 (SOLO suena en modo emergencia '*')
+// Emergencia, parpadeo y buzzer pasivo en RB5 (musica de Navidad en uso, alarma en emergencia '*')
 unsigned char emergencia = 0, parpadeo = 1;
 unsigned char buzz_half = 0, buzz_cnt = 0;
+unsigned char mel_idx = 0, mel_t = 0;
 int cont_parp = 0, cont_uart = 0;
+
+// Melodia de Navidad (Jingle Bells) — pasos de 50 us (f = 10000 / N Hz), duracion en ticks de 10 ms
+#define N_RST 0
+#define N_C5  19
+#define N_D5  17
+#define N_E5  15
+#define N_F5  14
+#define N_G5  13
+#define MEL_LEN 57U
+const unsigned char MEL_N[MEL_LEN] = {
+    N_E5, N_E5, N_E5,   N_E5, N_E5, N_E5,   N_E5, N_G5, N_C5, N_D5, N_E5, N_RST,
+    N_F5, N_F5, N_F5, N_F5,   N_F5, N_E5, N_E5, N_E5, N_E5,
+    N_E5, N_D5, N_D5, N_E5, N_D5, N_G5,
+    N_E5, N_E5, N_E5,   N_E5, N_E5, N_E5,   N_E5, N_G5, N_C5, N_D5, N_E5, N_RST,
+    N_F5, N_F5, N_F5, N_F5,   N_F5, N_E5, N_E5, N_E5, N_E5,
+    N_G5, N_G5, N_F5, N_D5, N_C5, N_RST, N_RST, N_RST, N_RST
+};
+const unsigned char MEL_D[MEL_LEN] = {
+    20, 20, 40,   20, 20, 40,   20, 20, 30, 10, 60, 20,
+    20, 20, 30, 10,   20, 20, 20, 10, 10,
+    20, 20, 20, 20, 40, 40,
+    20, 20, 40,   20, 20, 40,   20, 20, 30, 10, 60, 20,
+    20, 20, 30, 10,   20, 20, 20, 10, 10,
+    20, 20, 20, 20, 60, 10, 10, 10, 10
+};
 
 // Antirrebote no bloqueante (teclado 4x4 y botones RB4/RB3) y cache del LCD
 char msg_lcd[17] = "Presiona A: Piso", prev_l1[17] = "", prev_l2[17] = "";
@@ -99,8 +125,8 @@ void __interrupt() isr(void) {
 char dig(int v) { return (char)('0' + (unsigned char)(v % 10)); }
 int  vabs(int x) { return (x < 0) ? -x : x; }
 void beep_off(void) {
-    buzz_half = 0;
-    buzz_cnt  = 0;
+    buzz_half = 0; buzz_cnt = 0;
+    mel_idx = 0;   mel_t = 0;
     LATBbits.LATB5 = 0;
 }
 
@@ -624,7 +650,8 @@ void procesar_tecla(char k) {
         modo = 0; buf_len = 0; buf[0] = '\0'; piso_usr = 0;
         if (emergencia) {
             parpadeo = 1; cont_parp = 0;
-            buzz_half = 6; buzz_cnt = 0; // Tono suave ~833 Hz solo en emergencia
+            mel_idx = 0; mel_t = 0;
+            buzz_half = 12; buzz_cnt = 0; // Tono ~833 Hz solo en emergencia
         } else {
             beep_off();
             poner_msg("Sistema normal  ");
@@ -761,11 +788,10 @@ void actualizar_todo(void) {
         }
     }
     if (emergencia) {
-        buzz_half = parpadeo ? 6 : 0; // Tono ~833 Hz sincronizado con LEDs rojos
+        mel_idx = 0; mel_t = 0;
+        buzz_half = parpadeo ? 12 : 0; // Tono ~833 Hz sincronizado con LEDs rojos
         if (!parpadeo) { LATBbits.LATB5 = 0; buzz_cnt = 0; }
     } else {
-        beep_off();
-
         for (e = 0; e < 3; e++) {
             if (estado[e] == LLEGO) {
                 if (reloj_puerta[e] > 0 && --reloj_puerta[e] == 0) {
@@ -812,6 +838,20 @@ void actualizar_todo(void) {
                     atender_llegada(e);
                 }
             }
+        }
+
+        // Musica de Navidad (Jingle Bells): suena si >=1 elevador esta en funcionamiento;
+        // si todos estan LIBRE, se apaga y reinicia al inicio para la proxima vez.
+        if (estado[0] != LIBRE || estado[1] != LIBRE || estado[2] != LIBRE) {
+            if (mel_t == 0) {
+                mel_t = MEL_D[mel_idx];
+                buzz_half = MEL_N[mel_idx];
+                if (++mel_idx >= MEL_LEN) mel_idx = 0;
+            }
+            if (mel_t <= 2) { buzz_half = 0; LATBbits.LATB5 = 0; }
+            mel_t--;
+        } else {
+            beep_off();
         }
     }
 
@@ -995,18 +1035,18 @@ void main(void) {
         if (leer_boton(PORTBbits.RB4 == 0, &subir_low, &subir_ant, &deb_subir)) llamar_pasillo(SUBIENDO);
         if (leer_boton(PORTBbits.RB3 == 0, &bajar_low, &bajar_ant, &deb_bajar)) llamar_pasillo(BAJANDO);
 
-        // Ciclo de 10 ms con bombeo continuo UART y tono pasivo en RB5
+        // Ciclo de 10 ms con bombeo continuo UART y generador de notas (50 us/paso) en RB5
         for (int ms = 0; ms < 10; ms++) {
             UART_PumpTx();
             UART_ProcessRx();
-            for (unsigned char t100 = 0; t100 < 10; t100++) {
+            for (unsigned char t50 = 0; t50 < 20; t50++) {
                 if (buzz_half > 0) {
                     if (++buzz_cnt >= buzz_half) { buzz_cnt = 0; LATBbits.LATB5 = !LATBbits.LATB5; }
                 } else {
                     LATBbits.LATB5 = 0; buzz_cnt = 0;
                 }
-                __delay_us(90);
-                if (t100 == 4) UART_PumpTx();
+                __delay_us(42);
+                if (t50 == 10) UART_PumpTx();
             }
         }
 
