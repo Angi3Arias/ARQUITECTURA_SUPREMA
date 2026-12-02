@@ -1,21 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 ELEVADOR SUPREMO — INTERFAZ RESPONSIVA EN VIVO (PIC18F4550 + UART 9600 bps)
-Diseno limpio estilo Simulador, adaptable desde ventanas compactas junto a Proteus
-(440x480) hasta pantalla completa:
-  - Torre animada de 3 elevadores y N pisos (4..20) con apertura/cierre suave de puertas.
-  - Aros por peticion con degradado de tonalidad (1a peticion = tono fuerte -> posteriores = tono suave)
-    y aros concentricos si confluyen en un mismo piso.
-  - Panel lateral/inferior responsivo con 3 pestanas limpias sin ruido visual:
-      1) Colas y Flujo   : carriles activos E1/E2/E3 + flujo en vivo (+ENCOLAR / -DESENCOLAR).
-      2) Algoritmo LOOK  : etapas activas, comparacion de costos E1/E2/E3 y regla actual.
-      3) Conexion/Control: enlace UART 9600 bps, LCD espejo, botones de prueba y log serial.
-
-Ejecutar:
-    python interfaz_elevador.py
+  - Torre animada de 3 elevadores y N pisos (4..99) con puertas deslizantes y pasajeros pixel-art.
+  - 4 pestañas: Colas, LOOK, Teclado (LCD espejo + 4x4) y Conexión PIC.
+Ejecutar: python interfaz_elevador.py
 """
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import random
 import subprocess
 import sys
@@ -29,6 +20,138 @@ try:
     HAS_SERIAL = True
 except ImportError:
     HAS_SERIAL = False
+
+BAUDRATE = 9600
+MAX_PAX_PER_ELEV = 13
+
+# 5 pixel arts de la familia Simpson (Marge, Homer, Bart, Lisa, Maggie)
+PAX_PAL = {
+    "K": "#4f2b00",  # Contorno cafe oscuro
+    "Y": "#e7be31",  # Piel/cabello amarillo Simpson
+    "T": "#2faab0",  # Turquesa (cabello Marge, pantalones, Maggie)
+    "G": "#5a9a46",  # Verde (vestido Marge)
+    "R": "#e9562a",  # Rojo-naranja (playera Bart, vestido Lisa, collar/chupete)
+    "B": "#c67f4d",  # Barba/zapatos Homero
+    "W": "#fcfcfa",  # Blanco (ojos, camisa Homero, perlas Lisa, tenis Bart)
+}
+PAX_SPRITES = (
+    # 0: Marge (11x23)
+    [
+        "..KKKKKKK..",
+        ".KTTTTTTTK.",
+        ".KTTTTTTTK.",
+        ".KTTTTTTTK.",
+        ".KTTTTTTTK.",
+        ".KTTTTTTTK.",
+        ".KKKKKKKKK.",
+        ".KYYYYYYYK.",
+        ".KYYYYYYYK.",
+        ".KWKYYYWKK.",
+        ".KKKYYYKKK.",
+        ".KYYYYYYYK.",
+        ".KYYYYYYYK.",
+        ".KYYYYYYYK.",
+        "..KKKKKKK..",
+        ".KKYRRRYKK.",
+        "KYKGRRRGKYK",
+        "KYKGGGGGKYK",
+        ".KKGGGGGKK.",
+        ".KKKKKKKKK.",
+        ".KYYK.KYYK.",
+        ".KRRK.KRRK.",
+        ".KKKK.KKKK.",
+    ],
+    # 1: Homer (13x23)
+    [
+        ".....KKK.....",
+        ".....K.K.....",
+        "....KKKKK....",
+        "...KYYYYYK...",
+        "..KYYYYYYYK..",
+        "..KYYYYYYYK..",
+        "..KYYYYYYYK..",
+        "..KYWKYWKYK..",
+        "..KYKKYKKYK..",
+        "..KYYYYYYYK..",
+        ".KBBBBBBBBBK.",
+        "..KBBBBBBBK..",
+        "...KKKKKKK...",
+        "..KKWYYYWKK..",
+        ".KYYWWYWWYYK.",
+        "KYKWWWWWWWKYK",
+        "KKKWWWWWWWKKK",
+        ".KKWWWWWWWKK.",
+        "..KKKKKKKKK..",
+        "..KTTTKTTTK..",
+        "..KTTTKTTTK..",
+        ".KBBBBKBBBBK.",
+        ".KKKKK.KKKKK.",
+    ],
+    # 2: Bart (11x20)
+    [
+        ".K.K.K.K.K.",
+        ".KYKYKYKYK.",
+        ".KYYYYYYYK.",
+        ".KYYYYYYYK.",
+        ".KYYYYYYYK.",
+        ".KYYYYYYYK.",
+        ".KYWKYYWKK.",
+        ".KYKKYYKKK.",
+        ".KYYYYYYYK.",
+        ".KYYYYYYYK.",
+        "..KYYYYYK..",
+        "...KKKKK...",
+        "..KRRRRRK..",
+        ".KRRRRRRRK.",
+        "KRYRRRRRYRK",
+        "KYKTTTTTKYK",
+        ".KKTTKTTKK.",
+        "..KKK.KKK..",
+        ".KWWWKWWWK.",
+        ".KKKK.KKKK.",
+    ],
+    # 3: Lisa (12x19)
+    [
+        "...K.KK.K...",
+        "..KYKYYKYK..",
+        ".KYYYYYYYYK.",
+        "KYYYYYYYYYYK",
+        ".KYYYYYYYYK.",
+        "KYYWKYYWKYYK",
+        "KYYKKYYKKYYK",
+        ".KYYYYYYYYK.",
+        "KYYYYYYYYYYK",
+        ".KYYYYYYYYK.",
+        "..KKKKKKKK..",
+        "..KYYYYYYK..",
+        ".KYKYWWYKYK.",
+        "KYKRRRRRRKYK",
+        "KYKRRRRRRKYK",
+        ".KKRRRRRRKK.",
+        "..KYYKKYYK..",
+        "..KRRKKRRK..",
+        "..KKKKKKKK..",
+    ],
+    # 4: Maggie (12x16)
+    [
+        "...K.KK.K...",
+        "..KYKYYKYK..",
+        ".KYYYYYYYYK.",
+        "KYYYYYYYYYYK",
+        ".KYYYYYYYYK.",
+        "KYYWKYYWKYYK",
+        "KYYKKYYKKYYK",
+        ".KYYYYYYYYK.",
+        "KYYYYRRYYYYK",
+        ".KYYYRRYYYK.",
+        "..KKKKKKKK..",
+        ".KYKTTTTKYK.",
+        ".KYKTTTTKYK.",
+        ".KKTTTTTTKK.",
+        ".KKTTTTTTKK.",
+        "..KKKKKKKK..",
+    ],
+)
 
 
 # ===================== PALETA PERSONALIZADA (MODO NOCHE / MODO DIA) =====================
@@ -157,37 +280,8 @@ def ring_tone(kind: str, rank: int, total: int):
 class RequestItem:
     req_id: int
     elev: int       # 0, 1, 2
-    floor: int      # 1..20
+    floor: int      # 1..99
     kind: str       # "U", "D", "C"
-    ts: float = field(default_factory=time.time)
-
-
-@dataclass
-class SimElevator:
-    idx: int
-    floor: int
-    pos: float = 1.0
-    target: int = 0
-    pickup_stops: dict = field(default_factory=dict)
-    dest_stops: set = field(default_factory=set)
-    state: str = "I"          # I, U, D, W, O, E
-    prev_state: str = "I"
-    move_dir: str = ""        # "U", "D", ""
-    door_timer: int = 0
-    boarding_timer: int = 0
-    boarding_count: int = 0
-    door_open_pct: float = 0.0
-
-    def __post_init__(self):
-        self.pos = float(self.floor)
-
-    @property
-    def all_stops(self) -> set:
-        return set(self.pickup_stops.keys()) | self.dest_stops
-
-    @property
-    def has_stops(self) -> bool:
-        return bool(self.pickup_stops or self.dest_stops)
 
 
 class InterfazElevadorApp:
@@ -200,12 +294,9 @@ class InterfazElevadorApp:
 
         # Conexion y modo
         self.theme_name = "night"
-        self._theme_widgets = []
         self.ser = None
         self.connected = False
-        self.mode_var = tk.StringVar(value="SIMULACION")
         self.port_var = tk.StringVar(value="")
-        self.baud_var = tk.StringVar(value="9600")
         self.num_floors = tk.IntVar(value=12)
 
         # Cola serializada UART y debounce de cambio de pisos
@@ -230,15 +321,12 @@ class InterfazElevadorApp:
         self.door_open_pct = [0.0, 0.0, 0.0]
         self.door_target_pct = [0.0, 0.0, 0.0]
         self.emergency = False
-        self.buzzer_active = False
         self.blink_on = True
-        self._blink_counter = 0
 
         # LCD espejo y pantalla de bienvenida (Homero 2 s)
         self.lcd_line1_txt = "1:01  2:06  3:12"
-        self.lcd_line2_txt = "Listo (LOOK 3E) "
+        self.lcd_line2_txt = "Sin conexion PIC"
         self._pic_lcd2_txt = ""
-        self.last_status_msg = "Listo (LOOK 3E)"
         self._splash_until = time.time() + 2.4
         self._splash_visible = False
 
@@ -250,28 +338,18 @@ class InterfazElevadorApp:
         self._cap_alert_until = 0.0
         self._cap_alert_text = ""
         self.total_enqueued = 0
-        self.total_dequeued = 0 
+        self.total_dequeued = 0
         self.lane_flash = [("", 0.0), ("", 0.0), ("", 0.0)]
 
         # Visualizador del algoritmo LOOK
         self.algo_stage = 0
         self.algo_stage_until = 0.0
         self.last_dispatch = {
-            "floor": None,
-            "dir": "",
-            "chosen": None,
+            "floor": None, "dir": "", "chosen": None,
             "costs": [0.0, 0.0, 0.0],
             "reasons": ["Libre", "Libre", "Libre"],
             "summary": "Sin llamadas aún",
         }
-
-        # Motor local de simulacion y estado del teclado 4x4
-        self.sim_elevs = [SimElevator(1, 1), SimElevator(2, 6), SimElevator(3, 12)]
-        self.sim_wait_queue: list[int] = []
-        self.sim_active_idx = 0
-        self.kp_mode = 0          # 0=normal/destino | 1=A (Sel.Piso) | 2=espera SUBIR/BAJAR
-        self.kp_buf = ""
-        self.kp_floor = 0
         self._port_map: dict[str, str] = {}
 
         # Firmas para redibujado eficiente
@@ -282,9 +360,9 @@ class InterfazElevadorApp:
         self._configure_styles()
         self._build_ui()
         self._refresh_ports()
-        self._sync_spinbox_limits()
-        self._log_uart("Modo simulación listo. Elige puerto COM para conectar.")
-        self._log_flow("info", "Sistema listo (12 pisos · 3 elevadores).")
+        self._update_n_label()
+        self._log_uart("Listo. Elige puerto COM y pulsa CONECTAR.")
+        self._log_flow("info", "Monitor listo. Conecta el PIC18F4550 en la pestaña Conexión.")
         self._apply_responsive_layout(980, 660)
         self._draw_all_initial()
         self._tick()
@@ -324,68 +402,43 @@ class InterfazElevadorApp:
             foreground=[("selected", "#ffffff"), ("active", PAL["txt_main"])],
         )
 
+    def _btn(self, parent, text, cmd, bg=None, fg="#f2f4f3", abg=None, font=("Segoe UI", 8, "bold"), **kw):
+        return tk.Button(
+            parent, text=text, command=cmd, bg=bg or PAL["btn_bg"], fg=fg,
+            activebackground=abg or PAL["btn_hover"], activeforeground="#fff",
+            relief="flat", font=font, cursor="hand2", **kw
+        )
+
     # ===================== CONSTRUCCION DE INTERFAZ LIMPIA =====================
     def _build_ui(self):
-        # -------- BARRA SUPERIOR MINIMALISTA Y RESPONSIVA --------
-        self.top_bar = tk.Frame(
-            self.root, bg=PAL["bg_header"], height=46,
-            highlightbackground=PAL["border"], highlightthickness=1
-        )
+        self.top_bar = tk.Frame(self.root, bg=PAL["bg_header"], height=46,
+                                highlightbackground=PAL["border"], highlightthickness=1)
         self.top_bar.pack(fill="x", side="top")
         self.top_bar.pack_propagate(False)
 
-        self.lbl_title = tk.Label(
-            self.top_bar, text="▲▼ ELEVADOR SUPREMO", font=("Segoe UI", 12, "bold"),
-            fg=PAL["txt_header"], bg=PAL["bg_header"]
-        )
+        self.lbl_title = tk.Label(self.top_bar, text="▲▼ ELEVADOR SUPREMO", font=("Segoe UI", 12, "bold"),
+                                  fg=PAL["txt_header"], bg=PAL["bg_header"])
         self.lbl_title.pack(side="left", padx=(12, 6))
 
-        # Controles compactos a la derecha
         ctrl = tk.Frame(self.top_bar, bg=PAL["bg_header"])
         ctrl.pack(side="right", padx=8)
 
-        self.btn_theme = tk.Button(
-            ctrl, text="☀ Día", command=self._toggle_theme,
-            bg=PAL["btn_bg"], fg="#f2f4f3", activebackground=PAL["btn_hover"],
-            activeforeground="#fff", relief="flat", font=("Segoe UI", 8, "bold"),
-            padx=7, pady=3, cursor="hand2"
-        )
+        self.btn_theme = self._btn(ctrl, "☀ Día", self._toggle_theme, padx=7, pady=3)
         self.btn_theme.pack(side="right", padx=(4, 0))
+        self._btn(ctrl, "↻", self._reset_system, width=3, font=("Segoe UI", 11, "bold"), pady=0).pack(side="right", padx=(4, 0))
 
-        tk.Button(
-            ctrl, text="↻", command=self._reset_system, width=3,
-            bg=PAL["btn_bg"], fg="#f2f4f3", activebackground=PAL["btn_hover"],
-            activeforeground="#fff", relief="flat", font=("Segoe UI", 11, "bold"),
-            pady=0, cursor="hand2"
-        ).pack(side="right", padx=(4, 0))
-
-        self.lbl_conn_pill = tk.Label(
-            ctrl, text="● SIM", font=("Consolas", 8, "bold"),
-            fg=PAL["yellow"], bg="#2b2216", padx=7, pady=3, cursor="hand2"
-        )
+        self.lbl_conn_pill = tk.Label(ctrl, text="● SIN PIC", font=("Consolas", 8, "bold"),
+                                      fg=PAL["yellow"], bg="#2b2216", padx=7, pady=3, cursor="hand2")
         self.lbl_conn_pill.pack(side="right", padx=(6, 0))
         self.lbl_conn_pill.bind("<Button-1>", lambda _e: self.notebook.select(3))
 
-        # Control unico de pisos (N = 4..20)
-        tk.Button(
-            ctrl, text="+", command=lambda: self._step_floors(1), width=2,
-            bg=PAL["btn_bg"], fg="#f2f4f3", relief="flat", font=("Segoe UI", 9, "bold"),
-            cursor="hand2"
-        ).pack(side="right")
-        self.lbl_n_top = tk.Label(
-            ctrl, text="12", font=("Consolas", 10, "bold"), fg="#f2f4f3", bg="#0a0908",
-            width=3, highlightbackground=PAL["border"], highlightthickness=1
-        )
+        self._btn(ctrl, "+", lambda: self._step_floors(1), width=2, font=("Segoe UI", 9, "bold")).pack(side="right")
+        self.lbl_n_top = tk.Label(ctrl, text="12", font=("Consolas", 10, "bold"), fg="#f2f4f3", bg="#0a0908",
+                                  width=3, highlightbackground=PAL["border"], highlightthickness=1)
         self.lbl_n_top.pack(side="right", padx=2)
-        tk.Button(
-            ctrl, text="−", command=lambda: self._step_floors(-1), width=2,
-            bg=PAL["btn_bg"], fg="#f2f4f3", relief="flat", font=("Segoe UI", 9, "bold"),
-            cursor="hand2"
-        ).pack(side="right")
-        self.lbl_pisos_txt = tk.Label(
-            ctrl, text="Pisos:", font=("Segoe UI", 8, "bold"),
-            fg="#f2f4f3", bg=PAL["bg_header"]
-        )
+        self._btn(ctrl, "−", lambda: self._step_floors(-1), width=2, font=("Segoe UI", 9, "bold")).pack(side="right")
+        self.lbl_pisos_txt = tk.Label(ctrl, text="Pisos:", font=("Segoe UI", 8, "bold"),
+                                      fg="#f2f4f3", bg=PAL["bg_header"])
         self.lbl_pisos_txt.pack(side="right", padx=(0, 4))
 
         # -------- CONTENEDOR PRINCIPAL RESPONSIVO (HORIZONTAL / VERTICAL) --------
@@ -470,13 +523,6 @@ class InterfazElevadorApp:
         self.flow_text.pack(side="left", fill="both", expand=True)
         flow_sb.pack(side="right", fill="y")
 
-        self.flow_text.tag_configure("enq_hall", foreground="#ffb300")
-        self.flow_text.tag_configure("enq_cab",  foreground="#38e8ff")
-        self.flow_text.tag_configure("deq",      foreground="#22ee44")
-        self.flow_text.tag_configure("prune",    foreground="#ff6b6b")
-        self.flow_text.tag_configure("emg",      foreground="#ff3b30")
-        self.flow_text.tag_configure("info",     foreground="#9eb2d6")
-
         # ---- PESTAÑA 2: LOOK ----
         tab_a = tk.Frame(self.notebook, bg=PAL["bg_panel"])
         self.notebook.add(tab_a, text=" LOOK ")
@@ -509,36 +555,10 @@ class InterfazElevadorApp:
             relief="flat", state="disabled", wrap="word", padx=8, pady=6
         )
         self.algo_rules_box.pack(fill="both", expand=True)
-        self.algo_rules_box.tag_configure("e_hdr", foreground="#9ec1ff")
-        self.algo_rules_box.tag_configure("e_act", foreground="#4cc9f0")
-        self.algo_rules_box.tag_configure("e_open", foreground="#ffd000")
-        self.algo_rules_box.tag_configure("e_idle", foreground="#8fa3c7")
+        self._apply_text_tags()
 
         # ---- PESTAÑA 3: TECLADO ----
-        tab_c_outer = tk.Frame(self.notebook, bg=PAL["bg_panel"])
-        self.notebook.add(tab_c_outer, text=" Teclado ")
-
-        self.ctl_canvas = tk.Canvas(tab_c_outer, bg=PAL["bg_panel"], highlightthickness=0, bd=0)
-        self.ctl_scroll = ttk.Scrollbar(tab_c_outer, orient="vertical", command=self.ctl_canvas.yview)
-        self.ctl_canvas.configure(yscrollcommand=self.ctl_scroll.set)
-        self.ctl_canvas.pack(side="left", fill="both", expand=True)
-
-        tab_c = tk.Frame(self.ctl_canvas, bg=PAL["bg_panel"])
-        self._ctl_win_id = self.ctl_canvas.create_window((0, 0), window=tab_c, anchor="nw")
-
-        def _sync_ctl_scroll(_e=None):
-            self.ctl_canvas.configure(scrollregion=self.ctl_canvas.bbox("all"))
-            if tab_c.winfo_reqheight() > self.ctl_canvas.winfo_height() + 2:
-                if not self.ctl_scroll.winfo_ismapped():
-                    self.ctl_scroll.pack(side="right", fill="y")
-            elif self.ctl_scroll.winfo_ismapped():
-                self.ctl_scroll.pack_forget()
-
-        tab_c.bind("<Configure>", _sync_ctl_scroll)
-        self.ctl_canvas.bind(
-            "<Configure>",
-            lambda e: (self.ctl_canvas.itemconfig(self._ctl_win_id, width=e.width), _sync_ctl_scroll())
-        )
+        tab_c = self._make_scrollable_tab(" Teclado ")
 
         # Tarjeta: LCD Espejo 16x2 (con bienvenida pixel-art Homero)
         c_lcd = self._make_card(tab_c, "PANTALLA LCD")
@@ -559,16 +579,10 @@ class InterfazElevadorApp:
 
         row_phys = tk.Frame(c_kp, bg=PAL["bg_card"])
         row_phys.pack(fill="x", pady=(0, 6))
-        tk.Button(
-            row_phys, text="▲ SUBIR", command=lambda: self._press_hall_btn("U"),
-            bg=PAL["btn_green"], fg="#fff", activebackground="#278a53", activeforeground="#fff",
-            font=("Segoe UI", 8, "bold"), relief="flat", pady=6, cursor="hand2"
-        ).pack(side="left", expand=True, fill="x", padx=(0, 4))
-        tk.Button(
-            row_phys, text="▼ BAJAR", command=lambda: self._press_hall_btn("D"),
-            bg=PAL["btn_red"], fg="#fff", activebackground="#ba3435", activeforeground="#fff",
-            font=("Segoe UI", 8, "bold"), relief="flat", pady=6, cursor="hand2"
-        ).pack(side="left", expand=True, fill="x")
+        self._btn(row_phys, "▲ SUBIR", lambda: self._press_hall_btn("U"),
+                  bg=PAL["btn_green"], abg="#278a53", pady=6).pack(side="left", expand=True, fill="x", padx=(0, 4))
+        self._btn(row_phys, "▼ BAJAR", lambda: self._press_hall_btn("D"),
+                  bg=PAL["btn_red"], abg="#ba3435", pady=6).pack(side="left", expand=True, fill="x")
 
         kp_grid = tk.Frame(c_kp, bg=PAL["bg_card"])
         kp_grid.pack(fill="x", pady=(0, 4))
@@ -582,100 +596,50 @@ class InterfazElevadorApp:
             kp_grid.rowconfigure(r_idx, weight=1)
             for c_idx, (lbl, key_val, bg_col) in enumerate(row_keys):
                 kp_grid.columnconfigure(c_idx, weight=1, uniform="kp")
-                tk.Button(
-                    kp_grid, text=lbl, command=lambda k=key_val: self._send_key(k),
-                    bg=bg_col, fg="#ffffff", activebackground=PAL["btn_hover"], activeforeground="#fff",
-                    font=("Segoe UI", 8, "bold"), relief="flat", height=2, cursor="hand2"
-                ).grid(row=r_idx, column=c_idx, sticky="nsew", padx=2, pady=2)
+                self._btn(kp_grid, lbl, lambda k=key_val: self._send_key(k), bg=bg_col, height=2).grid(
+                    row=r_idx, column=c_idx, sticky="nsew", padx=2, pady=2
+                )
 
-        tk.Label(
-            c_kp, text="A → piso → # → SUBIR/BAJAR",
-            font=("Segoe UI", 7), fg=PAL["txt_sub"], bg=PAL["bg_card"]
-        ).pack(anchor="center", pady=(3, 0))
+        tk.Label(c_kp, text="A → piso → # → SUBIR/BAJAR", font=("Segoe UI", 7),
+                 fg=PAL["txt_sub"], bg=PAL["bg_card"]).pack(anchor="center", pady=(3, 0))
 
-        # Boton de rafaga: agrega +5 peticiones aleatorias cada clic
-        c_burst = tk.Frame(
-            tab_c, bg=PAL["bg_card"], padx=8, pady=7,
-            highlightbackground=PAL["border"], highlightthickness=1
-        )
+        c_burst = tk.Frame(tab_c, bg=PAL["bg_card"], padx=8, pady=7,
+                           highlightbackground=PAL["border"], highlightthickness=1)
         c_burst.pack(fill="x", padx=6, pady=(6, 6))
-        tk.Button(
-            c_burst, text="⚡ +5 peticiones aleatorias", command=self._burst_test,
-            bg="#3b2f63", fg="#e6dcff", activebackground="#52418a", activeforeground="#fff",
-            font=("Segoe UI", 8, "bold"), relief="flat", pady=5, cursor="hand2"
-        ).pack(fill="x")
+        self._btn(c_burst, "⚡ +5 peticiones aleatorias", self._burst_test,
+                  bg="#3b2f63", fg="#e6dcff", abg="#52418a", pady=5).pack(fill="x")
 
         # ---- PESTAÑA 4: CONEXION ----
-        tab_p_outer = tk.Frame(self.notebook, bg=PAL["bg_panel"])
-        self.notebook.add(tab_p_outer, text=" Conexión ")
-
-        self.pic_canvas = tk.Canvas(tab_p_outer, bg=PAL["bg_panel"], highlightthickness=0, bd=0)
-        self.pic_scroll = ttk.Scrollbar(tab_p_outer, orient="vertical", command=self.pic_canvas.yview)
-        self.pic_canvas.configure(yscrollcommand=self.pic_scroll.set)
-        self.pic_canvas.pack(side="left", fill="both", expand=True)
-
-        tab_p = tk.Frame(self.pic_canvas, bg=PAL["bg_panel"])
-        self._pic_win_id = self.pic_canvas.create_window((0, 0), window=tab_p, anchor="nw")
-
-        def _sync_pic_scroll(_e=None):
-            self.pic_canvas.configure(scrollregion=self.pic_canvas.bbox("all"))
-            if tab_p.winfo_reqheight() > self.pic_canvas.winfo_height() + 2:
-                if not self.pic_scroll.winfo_ismapped():
-                    self.pic_scroll.pack(side="right", fill="y")
-            elif self.pic_scroll.winfo_ismapped():
-                self.pic_scroll.pack_forget()
-
-        tab_p.bind("<Configure>", _sync_pic_scroll)
-        self.pic_canvas.bind(
-            "<Configure>",
-            lambda e: (self.pic_canvas.itemconfig(self._pic_win_id, width=e.width), _sync_pic_scroll())
-        )
-
-        # Tarjeta: Enlace UART
+        tab_p = self._make_scrollable_tab(" Conexión ")
         c_uart = self._make_card(tab_p, "CONEXIÓN PIC (9600 bps)")
 
-        self.lbl_conn_banner = tk.Label(
-            c_uart, text="● Simulación local",
-            font=("Segoe UI", 8, "bold"), fg=PAL["yellow"], bg="#242112",
-            padx=8, pady=5, anchor="w"
-        )
+        self.lbl_conn_banner = tk.Label(c_uart, text="● Desconectado — selecciona COM",
+                                        font=("Segoe UI", 8, "bold"), fg=PAL["yellow"], bg="#242112",
+                                        padx=8, pady=5, anchor="w")
         self.lbl_conn_banner.pack(fill="x", pady=(0, 8))
 
-        tk.Label(c_uart, text="Puerto COM:",
-                 font=("Segoe UI", 8), fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(anchor="w", pady=(0, 3))
+        tk.Label(c_uart, text="Puerto COM:", font=("Segoe UI", 8),
+                 fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(anchor="w", pady=(0, 3))
 
         row_p = tk.Frame(c_uart, bg=PAL["bg_card"])
         row_p.pack(fill="x", pady=(0, 8))
         self.cb_port = ttk.Combobox(row_p, textvariable=self.port_var, state="readonly",
                                     width=22, style="Sim.TCombobox")
         self.cb_port.pack(side="left", fill="x", expand=True, padx=(0, 6))
-        tk.Button(
-            row_p, text="↻", command=self._refresh_ports, width=3,
-            bg=PAL["btn_bg"], fg="#fff", activebackground=PAL["btn_hover"], activeforeground="#fff",
-            relief="flat", font=("Segoe UI", 10, "bold"), pady=0, cursor="hand2"
-        ).pack(side="right")
+        self._btn(row_p, "↻", self._refresh_ports, width=3, font=("Segoe UI", 10, "bold"), pady=0).pack(side="right")
 
-        self.btn_connect = tk.Button(
-            c_uart, text="CONECTAR", command=self._toggle_connect,
-            bg=PAL["btn_green"], fg="#fff", activebackground="#278a53", activeforeground="#fff",
-            font=("Segoe UI", 9, "bold"), relief="flat", pady=6, cursor="hand2"
-        )
+        self.btn_connect = self._btn(c_uart, "CONECTAR", self._toggle_connect,
+                                     bg=PAL["btn_green"], abg="#278a53",
+                                     font=("Segoe UI", 9, "bold"), pady=6)
         self.btn_connect.pack(fill="x", pady=(0, 5))
-
-        tk.Button(
-            c_uart, text="Modo Simulación", command=self._use_sim_mode,
-            bg=PAL["btn_bg"], fg=PAL["txt_soft"], activebackground=PAL["btn_hover"], activeforeground="#fff",
-            font=("Segoe UI", 8), relief="flat", pady=4, cursor="hand2"
-        ).pack(fill="x")
 
         if not HAS_SERIAL:
             warn = tk.Frame(c_uart, bg=PAL["bg_log"], highlightbackground=PAL["border"], highlightthickness=1)
             warn.pack(fill="x", pady=(6, 0))
             tk.Label(warn, text="Falta pyserial", font=("Segoe UI", 8),
                      fg=PAL["orange"], bg=PAL["bg_log"]).pack(side="left", padx=6, pady=3)
-            tk.Button(warn, text="Instalar", command=self._install_pyserial,
-                      bg=PAL["bg_log"], fg=PAL["cyan"], relief="flat",
-                      font=("Segoe UI", 8, "bold", "underline"), cursor="hand2").pack(side="right", padx=6)
+            self._btn(warn, "Instalar", self._install_pyserial, bg=PAL["bg_log"], fg=PAL["cyan"],
+                      font=("Segoe UI", 8, "bold", "underline")).pack(side="right", padx=6)
 
         # Tarjeta: Referencia minima de pines
         c_help = self._make_card(tab_p, "PINES")
@@ -697,6 +661,28 @@ class InterfazElevadorApp:
         self.uart_log.pack(fill="x")
 
         self.root.bind("<Configure>", self._on_root_resize)
+
+    def _make_scrollable_tab(self, title: str) -> tk.Frame:
+        outer = tk.Frame(self.notebook, bg=PAL["bg_panel"])
+        self.notebook.add(outer, text=title)
+        cv = tk.Canvas(outer, bg=PAL["bg_panel"], highlightthickness=0, bd=0)
+        sb = ttk.Scrollbar(outer, orient="vertical", command=cv.yview)
+        cv.configure(yscrollcommand=sb.set)
+        cv.pack(side="left", fill="both", expand=True)
+        inner = tk.Frame(cv, bg=PAL["bg_panel"])
+        win_id = cv.create_window((0, 0), window=inner, anchor="nw")
+
+        def _sync(_e=None):
+            cv.configure(scrollregion=cv.bbox("all"))
+            if inner.winfo_reqheight() > cv.winfo_height() + 2:
+                if not sb.winfo_ismapped():
+                    sb.pack(side="right", fill="y")
+            elif sb.winfo_ismapped():
+                sb.pack_forget()
+
+        inner.bind("<Configure>", _sync)
+        cv.bind("<Configure>", lambda e: (cv.itemconfig(win_id, width=e.width), _sync()))
+        return inner
 
     def _make_card(self, parent, title: str):
         outer = tk.Frame(
@@ -752,6 +738,20 @@ class InterfazElevadorApp:
         self.btn_theme.configure(text="🌙 Noche" if self.theme_name == "day" else "☀ Día")
         self._apply_theme()
 
+    def _apply_text_tags(self):
+        is_day = (self.theme_name == "day")
+        self.flow_text.tag_configure("enq_hall", foreground="#b56200" if is_day else "#ffb300")
+        self.flow_text.tag_configure("enq_cab",  foreground="#007ea7" if is_day else "#38e8ff")
+        self.flow_text.tag_configure("deq",      foreground="#1a8a47" if is_day else "#2ecc71")
+        self.flow_text.tag_configure("prune",    foreground="#c0222b" if is_day else "#ff6b6b")
+        self.flow_text.tag_configure("emg",      foreground="#b81d24" if is_day else "#ff4d4d")
+        self.flow_text.tag_configure("info",     foreground="#5e503f" if is_day else "#a9927d")
+
+        self.algo_rules_box.tag_configure("e_hdr",  foreground="#49111c" if is_day else "#a9927d")
+        self.algo_rules_box.tag_configure("e_act",  foreground="#007ea7" if is_day else "#4cc9f0")
+        self.algo_rules_box.tag_configure("e_open", foreground="#b56200" if is_day else "#f1c40f")
+        self.algo_rules_box.tag_configure("e_idle", foreground="#5e503f" if is_day else "#a9927d")
+
     def _apply_theme(self):
         old_other = THEMES["day" if self.theme_name == "night" else "night"]
         # Map exact old palette colors to new palette colors
@@ -799,11 +799,6 @@ class InterfazElevadorApp:
                     widget.configure(bg=PAL["bg_log"], fg=PAL["txt_soft"], insertbackground=PAL["txt_main"])
                 except Exception:
                     pass
-            elif cls == "Spinbox":
-                try:
-                    widget.configure(bg=PAL["bg_log"], fg=PAL["txt_main"], buttonbackground=PAL["border"])
-                except Exception:
-                    pass
 
             for ch in widget.winfo_children():
                 _recolor(ch)
@@ -812,19 +807,8 @@ class InterfazElevadorApp:
             if child is not self.top_bar:
                 _recolor(child)
 
-        # Update text tags for crisp readability in both Day and Night
         is_day = (self.theme_name == "day")
-        self.flow_text.tag_configure("enq_hall", foreground="#b56200" if is_day else "#ffb300")
-        self.flow_text.tag_configure("enq_cab",  foreground="#007ea7" if is_day else "#38e8ff")
-        self.flow_text.tag_configure("deq",      foreground="#1a8a47" if is_day else "#2ecc71")
-        self.flow_text.tag_configure("prune",    foreground="#c0222b" if is_day else "#ff6b6b")
-        self.flow_text.tag_configure("emg",      foreground="#b81d24" if is_day else "#ff4d4d")
-        self.flow_text.tag_configure("info",     foreground="#5e503f" if is_day else "#a9927d")
-
-        self.algo_rules_box.tag_configure("e_hdr",  foreground="#49111c" if is_day else "#a9927d")
-        self.algo_rules_box.tag_configure("e_act",  foreground="#007ea7" if is_day else "#4cc9f0")
-        self.algo_rules_box.tag_configure("e_open", foreground="#b56200" if is_day else "#f1c40f")
-        self.algo_rules_box.tag_configure("e_idle", foreground="#5e503f" if is_day else "#a9927d")
+        self._apply_text_tags()
 
         if self.connected:
             self.lbl_conn_banner.configure(fg=PAL["green"], bg="#dff2e6" if is_day else "#13361e")
@@ -873,21 +857,22 @@ class InterfazElevadorApp:
         self._draw_algo_panel()
 
     # ===================== LOGS Y REGISTRO DE PETICIONES =====================
-    def _log_uart(self, msg: str):
+    def _append_log(self, widget: tk.Text, msg: str, max_lines: int, trim_to: int, tag: str | None = None):
         ts = time.strftime("%H:%M:%S")
-        self.uart_log.configure(state="normal")
-        self.uart_log.insert("1.0", f"[{ts}] {msg}\n")
-        if int(self.uart_log.index("end-1c").split(".")[0]) > 180:
-            self.uart_log.delete("160.0", "end")
-        self.uart_log.configure(state="disabled")
+        widget.configure(state="normal")
+        if tag:
+            widget.insert("1.0", f"[{ts}] {msg}\n", (tag,))
+        else:
+            widget.insert("1.0", f"[{ts}] {msg}\n")
+        if int(widget.index("end-1c").split(".")[0]) > max_lines:
+            widget.delete(f"{trim_to}.0", "end")
+        widget.configure(state="disabled")
+
+    def _log_uart(self, msg: str):
+        self._append_log(self.uart_log, msg, 180, 160)
 
     def _log_flow(self, tag: str, msg: str):
-        ts = time.strftime("%H:%M:%S")
-        self.flow_text.configure(state="normal")
-        self.flow_text.insert("1.0", f"[{ts}] {msg}\n", (tag,))
-        if int(self.flow_text.index("end-1c").split(".")[0]) > 220:
-            self.flow_text.delete("200.0", "end")
-        self.flow_text.configure(state="disabled")
+        self._append_log(self.flow_text, msg, 220, 200, tag)
 
     def _set_algo_stage(self, stage: int, hold_sec: float = 2.0):
         self.algo_stage = stage
@@ -901,16 +886,15 @@ class InterfazElevadorApp:
         msg = f"⚠ E{elev + 1} excedió la capacidad máxima (13 personas). Hasta que se desocupe podrá subir otro pasajero."
         self._cap_alert_text = msg
         self._cap_alert_until = time.time() + 5.0
-        self.last_status_msg = f"E{elev + 1} LLENO (13/13)"
         self._log_flow("emg", msg)
         self._log_uart(f"! E{elev + 1} lleno (13/13): espera a que baje un pasajero.")
         self._invalidate_views()
 
     def _add_passenger(self, elev: int, floor: int) -> bool:
-        if self._elev_pax_count(elev) >= 13:
+        if self._elev_pax_count(elev) >= MAX_PAX_PER_ELEV:
             self._show_capacity_alert(elev)
             return False
-        var = self._pax_variant_seq % 4
+        var = self._pax_variant_seq % len(PAX_SPRITES)
         self._pax_variant_seq += 1
         self.cab_passengers[elev].append({"floor": floor, "variant": var, "exit_at": None})
         return True
@@ -938,7 +922,7 @@ class InterfazElevadorApp:
         self._invalidate_views()
         return item
 
-    def _register_dequeue(self, elev: int, floor: int, kind: str, detail: str = ""):
+    def _register_dequeue(self, elev: int, floor: int, kind: str):
         removed = []
         kept = []
         for r in self.active_requests:
@@ -974,10 +958,6 @@ class InterfazElevadorApp:
             self._invalidate_views()
         return len(removed)
 
-    def _format_elev_queue(self, elev: int) -> str:
-        ordered = self._ordered_requests_for_elev(elev)
-        return " → ".join(f"P{r.floor:02d}" for r in ordered) if ordered else "vacía"
-
     def _ordered_requests_for_elev(self, elev: int) -> list[RequestItem]:
         items = [r for r in self.active_requests if r.elev == elev]
         if not items:
@@ -1009,110 +989,74 @@ class InterfazElevadorApp:
         self._last_algo_sig = None
 
     # ===================== CONTROL DE PISOS Y CONEXION UART =====================
-    def _sync_spinbox_limits(self):
-        n = self.num_floors.get()
-        self.lbl_n_top.configure(text=f"{n:02d}")
+    def _update_n_label(self):
+        self.lbl_n_top.configure(text=f"{self.num_floors.get():02d}")
 
     def _elevators_busy(self) -> bool:
-        if self.emergency:
-            return True
-        if self.connected and self.ser is not None:
-            return any(s != "I" for s in self.states) or bool(self.active_requests)
-        return any(e.state != "I" or e.has_stops for e in self.sim_elevs)
+        return self.emergency or any(s != "I" for s in self.states) or bool(self.active_requests)
 
     def _show_floors_busy_error(self, source: str = "UI"):
         msg = (
             "No se puede cambiar el numero de pisos mientras los elevadores estan en ejecucion.\n"
             "Espera a que todos los elevadores esten detenidos (LIBRE) y sin peticiones activas."
         )
-        self.last_status_msg = "ERR:Elev activo!"
         self._log_flow("emg", f"ERROR ({source}): No se puede cambiar pisos con elevadores en ejecucion.")
-        if self.connected and self.ser is not None:
-            self._log_uart(f"ERR ({source}) -> Cambio de pisos rechazado: elevadores en ejecucion.")
+        self._log_uart(f"ERR ({source}) -> Cambio de pisos rechazado: elevadores en ejecucion.")
         self._invalidate_views()
         messagebox.showerror("Elevadores en ejecucion", msg)
 
+    def _abort_floor_change(self):
+        if self._n_debounce_id is not None:
+            self.root.after_cancel(self._n_debounce_id)
+            self._n_debounce_id = None
+        self._user_editing_n = False
+        self._pending_n_value = None
+        self.num_floors.set(self._last_confirmed_n)
+        self._update_n_label()
+        self._show_floors_busy_error("UI")
+
     def _step_floors(self, delta: int):
+        if not self._require_connected():
+            return
         if self._elevators_busy():
-            if self._n_debounce_id is not None:
-                self.root.after_cancel(self._n_debounce_id)
-                self._n_debounce_id = None
-            self._user_editing_n = False
-            self._pending_n_value = None
-            self.num_floors.set(self._last_confirmed_n)
-            self._sync_spinbox_limits()
-            self._show_floors_busy_error("UI")
+            self._abort_floor_change()
             return
 
         n = max(4, min(99, self.num_floors.get() + delta))
         self.num_floors.set(n)
-        self._sync_spinbox_limits()
-        if self.connected and self.ser is not None:
-            # Debounce de 260 ms para no saturar UART si el usuario presiona varias veces seguidas
-            self._user_editing_n = True
-            self._clamp_visual_state(n)
-            self._invalidate_views()
-            if self._n_debounce_id is not None:
-                self.root.after_cancel(self._n_debounce_id)
-            self._n_debounce_id = self.root.after(260, self._apply_floors)
-        else:
-            self._apply_floors()
+        self._update_n_label()
+        self._user_editing_n = True
+        self._clamp_visual_state(n)
+        self._invalidate_views()
+        if self._n_debounce_id is not None:
+            self.root.after_cancel(self._n_debounce_id)
+        self._n_debounce_id = self.root.after(260, self._apply_floors)
 
     def _clamp_visual_state(self, n: int):
         for i in range(3):
-            if self.floors[i] > n:
-                self.floors[i] = n
-            if self.pos[i] > n:
-                self.pos[i] = float(n)
+            self.floors[i] = min(self.floors[i], n)
+            self.pos[i] = min(self.pos[i], float(n))
             if self.targets[i] > n:
                 self.targets[i] = 0
 
     def _apply_floors(self):
         self._n_debounce_id = None
+        if not self.connected or self.ser is None:
+            return
         if self._elevators_busy():
-            self._user_editing_n = False
-            self._pending_n_value = None
-            self.num_floors.set(self._last_confirmed_n)
-            self._sync_spinbox_limits()
-            self._show_floors_busy_error("UI")
+            self._abort_floor_change()
             return
 
         n = max(4, min(99, self.num_floors.get()))
         self.num_floors.set(n)
-        self._sync_spinbox_limits()
-
-        if self.connected and self.ser is not None:
-            self._pending_n_value = n
-            self._pending_n_until = time.time() + 2.8
-            self._clamp_visual_state(n)
-            self._queue_tx(f"N:{n:02d}\n")
-            self._log_uart(f"TX -> N:{n:02d} ({n} pisos enviados al PIC18F4550).")
-            self._log_flow("info", f"Pisos enviados al PIC: N = {n}.")
-        else:
-            self._apply_floors_sim(n)
+        self._update_n_label()
+        self._pending_n_value = n
+        self._pending_n_until = time.time() + 2.8
+        self._clamp_visual_state(n)
+        self._queue_tx(f"N:{n:02d}\n")
+        self._log_uart(f"TX -> N:{n:02d} ({n} pisos enviados al PIC18F4550).")
+        self._log_flow("info", f"Pisos enviados al PIC: N = {n}.")
         self._invalidate_views()
-
-    def _apply_floors_sim(self, n: int):
-        pruned = self._prune_requests_above(n)
-        for e in self.sim_elevs:
-            if e.floor > n:
-                e.floor = n
-                e.pos = float(n)
-            if e.pos > n:
-                e.pos = float(n)
-            e.pickup_stops = {f: dirs for f, dirs in e.pickup_stops.items() if f <= n}
-            e.dest_stops = {f for f in e.dest_stops if f <= n}
-            if e.target > n:
-                e.target = 0
-            if e.state in ("U", "D"):
-                self._sim_recompute_target(e)
-            elif e.state == "W" and e.boarding_count > 0 and not e.has_stops:
-                e.boarding_count = 0
-                e.boarding_timer = 0
-        self._last_confirmed_n = n
-        self._sync_from_sim()
-        self.last_status_msg = f"NEW PISOS = {n:02d}"
-        self._log_flow("info", f"Edificio ajustado a N = {n} pisos" + (f" ({pruned} podadas)." if pruned else "."))
 
     def _queue_tx(self, text: str):
         if not self.connected or self.ser is None:
@@ -1167,16 +1111,16 @@ class InterfazElevadorApp:
         except Exception as ex:
             messagebox.showerror("Error", f"No se pudo instalar pyserial:\n{ex}")
 
-    def _use_sim_mode(self):
-        if self.connected:
-            self._disconnect()
-        self.mode_var.set("SIMULACION")
-        self._set_conn_pill("● SIM", PAL["yellow"], "#2b2714")
-        self.lbl_conn_banner.configure(
-            text="● Simulación local",
-            fg=PAL["yellow"], bg="#242112"
-        )
-        self._log_uart("Modo simulación activo.")
+    def _set_disconnected_banner(self):
+        self._set_conn_pill("● SIN PIC", PAL["yellow"], "#2b2714")
+        self.lbl_conn_banner.configure(text="● Desconectado — selecciona COM", fg=PAL["yellow"], bg="#242112")
+
+    def _require_connected(self) -> bool:
+        if self.connected and self.ser is not None:
+            return True
+        self._log_flow("info", "Conecta el PIC en la pestaña Conexión primero.")
+        self._log_uart("! Sin conexión PIC. Elige puerto COM y pulsa CONECTAR.")
+        return False
 
     def _set_conn_pill(self, text: str, fg: str, bg: str):
         self.lbl_conn_pill.configure(text=text, fg=fg, bg=bg)
@@ -1186,33 +1130,29 @@ class InterfazElevadorApp:
             self._disconnect()
             return
         if not HAS_SERIAL:
-            messagebox.showwarning("Falta pyserial", "Instala pyserial primero o usa el modo Simulación.")
+            messagebox.showwarning("Falta pyserial", "Instala pyserial primero para conectar el PIC.")
             return
         sel = self.port_var.get()
         port = self._port_map.get(sel, sel.split("—")[0].strip())
         if not port or "Sin " in port:
-            messagebox.showinfo("Puerto COM", "Conecta tu módulo CH340 (o Proteus) y pulsa 'Actualizar'.")
+            messagebox.showinfo("Puerto COM", "Conecta tu módulo CH340 (o Proteus) y pulsa '↻'.")
             return
         try:
-            self.ser = serial.Serial(port, int(self.baud_var.get()), timeout=0, write_timeout=0.15)
+            self.ser = serial.Serial(port, BAUDRATE, timeout=0, write_timeout=0.15)
             self.connected = True
-            self.mode_var.set("PIC UART (COM)")
             self.rx_buffer = ""
             self._rx_frames_count = 0
             self.tx_queue.clear()
             self._pic_synced_n = False
             self._pending_n_value = None
             self._user_editing_n = False
-            self.kp_mode = 0
-            self.kp_buf = ""
-            self.kp_floor = 0
             self._pic_lcd2_txt = ""
             self.active_requests.clear()
             self.cab_passengers = [[], [], []]
             self.btn_connect.configure(text=f"DESCONECTAR ({port})", bg=PAL["btn_red"], activebackground="#ba3435")
             self._set_conn_pill(f"● {port}", PAL["green"], "#13361e")
             self.lbl_conn_banner.configure(
-                text=f"● Conectado ({port} · 9600 bps)",
+                text=f"● Conectado ({port} · {BAUDRATE} bps)",
                 fg=PAL["green"], bg="#13361e"
             )
             self._log_uart(f"Conectado a {port}.")
@@ -1230,134 +1170,26 @@ class InterfazElevadorApp:
         self.connected = False
         self.tx_queue.clear()
         self.btn_connect.configure(text="CONECTAR", bg=PAL["btn_green"], activebackground="#278a53")
-        self._set_conn_pill("● SIM", PAL["yellow"], "#2b2714")
-        self.lbl_conn_banner.configure(
-            text="● Simulación local",
-            fg=PAL["yellow"], bg="#242112"
-        )
+        self._set_disconnected_banner()
         self._log_uart("Desconectado.")
 
     # ===================== COMANDOS DE USUARIO Y TECLADO 4x4 =====================
     def _press_hall_btn(self, dir_c: str):
-        if self.connected:
-            self._queue_tx(f"H:{dir_c}\n")
-            self._log_uart(f"TX -> H:{dir_c} (botón {'SUBIR' if dir_c == 'U' else 'BAJAR'})")
-            self._set_algo_stage(1, 1.5)
+        if not self._require_connected():
             return
-        if self.emergency:
-            return
-        if self.kp_mode == 2 and self.kp_floor > 0:
-            fl = self.kp_floor
-            self.kp_floor = 0
-            self.kp_mode = 0
-            self._sim_hall_call(fl, dir_c)
-        else:
-            self.last_status_msg = "Primero pulsa A!"
-            self._sync_from_sim()
-
-    def _send_hall_call(self, dir_c: str):
-        n = self.num_floors.get()
-        try:
-            fl = int(self.quick_floor_var.get())
-        except Exception:
-            fl = 1
-        fl = max(1, min(n, fl))
-        self.quick_floor_var.set(fl)
-
-        if self.connected:
-            self._queue_tx(f"C:{fl:02d},{dir_c}\n")
-            self._log_uart(f"TX -> C:{fl:02d},{dir_c}")
-            self._set_algo_stage(1, 1.5)
-        else:
-            self.mode_var.set("SIMULACION")
-            self._sim_hall_call(fl, dir_c)
-
-    def _send_cabin_dest(self):
-        n = self.num_floors.get()
-        try:
-            fl = int(self.dest_floor_var.get())
-        except Exception:
-            fl = 1
-        fl = max(1, min(n, fl))
-        self.dest_floor_var.set(fl)
-
-        if self.connected:
-            target_e = next((i for i in range(3) if self.states[i] == "W"), 0)
-            if self._elev_pax_count(target_e) >= 13:
-                self._show_capacity_alert(target_e)
-                return
-            self._queue_tx(f"D:{target_e + 1},{fl:02d}\n")
-            self._log_uart(f"TX -> D:{target_e + 1},{fl:02d}")
-            self._set_algo_stage(3, 1.5)
-        else:
-            self.mode_var.set("SIMULACION")
-            self._sim_cabin_dest(fl)
+        self._queue_tx(f"H:{dir_c}\n")
+        self._log_uart(f"TX -> H:{dir_c} (botón {'SUBIR' if dir_c == 'U' else 'BAJAR'})")
+        self._set_algo_stage(1, 1.5)
 
     def _send_key(self, key: str):
-        if self.connected:
-            self._queue_tx(f"K:{key}\n")
-            self._log_uart(f"TX -> K:{key}")
+        if not self._require_connected():
             return
-
-        self.mode_var.set("SIMULACION")
-        if key == "*":
-            self.kp_mode = 0
-            self.kp_buf = ""
-            self.kp_floor = 0
-            self._sim_toggle_emergency()
-            return
-        if self.emergency:
-            return
-
-        n = self.num_floors.get()
-        w_e = self._sim_current_waiting()
-
-        if key == "A":
-            self.kp_mode = 1
-            self.kp_buf = ""
-            self.kp_floor = 0
-        elif key.isdigit():
-            if self.kp_mode == 1 or (self.kp_mode == 0 and w_e is not None):
-                self.kp_buf = key if len(self.kp_buf) >= 2 else (self.kp_buf + key)
-                if self.kp_mode == 0 and w_e is not None:
-                    w_e.boarding_timer = 135 if w_e.boarding_count > 0 else 300
-            elif self.kp_mode == 2:
-                self.last_status_msg = f"P{self.kp_floor:02d}: SUBIR/BAJAR"
-            else:
-                self.last_status_msg = "Presiona A: Piso"
-        elif key == "#":
-            num = int(self.kp_buf) if self.kp_buf else 0
-            self.kp_buf = ""
-            if self.kp_mode == 1:
-                if num < 1 or num > n:
-                    self.kp_mode = 0
-                    self.last_status_msg = "ERROR:No existe!"
-                else:
-                    self.kp_floor = num
-                    self.kp_mode = 2
-                    self.last_status_msg = f"P{num:02d}: SUBIR/BAJAR"
-            elif self.kp_mode == 0 and w_e is not None:
-                if num < 1 or num > n:
-                    self.last_status_msg = "ERROR:No existe!"
-                else:
-                    self._sim_cabin_dest(num)
-        elif key == "B":
-            self._sim_open_door()
-        elif key == "C":
-            self.kp_buf = ""
-            self._sim_close_door()
-        elif key == "D":
-            if self.kp_buf:
-                self.kp_buf = self.kp_buf[:-1]
-            elif self.kp_mode == 2:
-                self.kp_floor = 0
-                self.kp_mode = 1
-            elif self.kp_mode == 1:
-                self.kp_mode = 0
-                self.last_status_msg = "Entrada borrada"
-        self._sync_from_sim()
+        self._queue_tx(f"K:{key}\n")
+        self._log_uart(f"TX -> K:{key}")
 
     def _burst_test(self):
+        if not self._require_connected():
+            return
         n = self.num_floors.get()
         if self.emergency:
             self._log_flow("emg", "! Emergencia activa: desactiva (*) primero.")
@@ -1365,23 +1197,20 @@ class InterfazElevadorApp:
         active_pairs = {(r.floor, r.kind) for r in self.active_requests if r.kind in ("U", "D")}
         active_floors = {r.floor for r in self.active_requests if r.kind in ("U", "D")}
 
-        # Prioriza pisos libres primero; si ya hay muchos ocupados, agrega direcciones distintas
         free_floors = [f for f in range(1, n + 1) if f not in active_floors]
         random.shuffle(free_floors)
         chosen: list[tuple[int, str]] = []
-        for fl in free_floors:
-            if len(chosen) >= 5:
-                break
+        for fl in free_floors[:5]:
             d = "U" if fl == 1 else ("D" if fl == n else random.choice(("U", "D")))
             chosen.append((fl, d))
 
         if len(chosen) < 5:
-            extra_pairs = []
-            for fl in range(1, n + 1):
-                dirs = ("U",) if fl == 1 else (("D",) if fl == n else ("U", "D"))
-                for d in dirs:
-                    if (fl, d) not in active_pairs and (fl, d) not in chosen:
-                        extra_pairs.append((fl, d))
+            extra_pairs = [
+                (fl, d)
+                for fl in range(1, n + 1)
+                for d in (("U",) if fl == 1 else (("D",) if fl == n else ("U", "D")))
+                if (fl, d) not in active_pairs and (fl, d) not in chosen
+            ]
             random.shuffle(extra_pairs)
             chosen.extend(extra_pairs[: 5 - len(chosen)])
 
@@ -1392,13 +1221,7 @@ class InterfazElevadorApp:
         etq = ", ".join(f"P{f:02d}{'▲' if d == 'U' else '▼'}" for f, d in chosen)
         self._log_flow("info", f"⚡ +{len(chosen)} aleatorias: {etq}")
         for idx, (fl, d) in enumerate(chosen):
-            self.root.after(idx * 150, lambda f=fl, dr=d: self._dispatch_burst_item(f, dr))
-
-    def _dispatch_burst_item(self, fl: int, dr: str):
-        if self.connected:
-            self._queue_tx(f"C:{fl:02d},{dr}\n")
-        else:
-            self._sim_hall_call(fl, dr)
+            self.root.after(idx * 150, lambda f=fl, dr=d: self._queue_tx(f"C:{f:02d},{dr}\n"))
 
     def _reset_system(self):
         self.active_requests.clear()
@@ -1407,29 +1230,16 @@ class InterfazElevadorApp:
         self.total_enqueued = 0
         self.total_dequeued = 0
         self.emergency = False
-        self.buzzer_active = False
         self.last_dispatch = {
-            "floor": None,
-            "dir": "",
-            "chosen": None,
+            "floor": None, "dir": "", "chosen": None,
             "costs": [0.0, 0.0, 0.0],
             "reasons": ["En reposo", "En reposo", "En reposo"],
             "summary": "Sistema reiniciado. En espera de peticiones...",
         }
         self._set_algo_stage(0, 0.0)
-
         if self.connected:
             self._queue_tx("R\n")
             self._log_uart("TX -> R (reinicio)")
-        else:
-            n = self.num_floors.get()
-            starts = [1, max(1, n // 2), n]
-            self.sim_elevs = [SimElevator(i + 1, starts[i]) for i in range(3)]
-            self.sim_wait_queue.clear()
-            self.sim_active_idx = 0
-            self.last_status_msg = "Listo (LOOK 3E)"
-            self._sync_from_sim()
-
         self._log_flow("info", "↻ Sistema reiniciado.")
         self._splash_until = time.time() + 2.2
         self._invalidate_views()
@@ -1498,15 +1308,14 @@ class InterfazElevadorApp:
                     self._register_enqueue(e, fl, tp)
             elif ev == "DEQ" and len(parts) >= 5:
                 e, fl, tp = int(parts[2]), int(parts[3]), parts[4]
-                detail = "Puerta abierta (aborda)" if tp in ("U", "D") else "Puerta abierta (baja)"
                 if 0 <= e <= 2:
-                    self._register_dequeue(e, fl, tp, detail)
+                    self._register_dequeue(e, fl, tp)
             elif ev == "CFG" and len(parts) >= 4:
                 n, pruned = int(parts[2]), int(parts[3])
                 if 4 <= n <= 99:
                     self._last_confirmed_n = n
                     self.num_floors.set(n)
-                    self._sync_spinbox_limits()
+                    self._update_n_label()
                     self._pending_n_value = None
                     self._user_editing_n = False
                     self._pic_synced_n = True
@@ -1517,7 +1326,7 @@ class InterfazElevadorApp:
                 self._pending_n_value = None
                 self._user_editing_n = False
                 self.num_floors.set(self._last_confirmed_n)
-                self._sync_spinbox_limits()
+                self._update_n_label()
                 self._show_floors_busy_error("PIC18F4550")
             elif ev == "EMG" and len(parts) >= 3:
                 act = (parts[2] == "1")
@@ -1555,7 +1364,7 @@ class InterfazElevadorApp:
                         self._last_confirmed_n = pic_n
                         self._pic_synced_n = True
                         self.num_floors.set(pic_n)
-                        self._sync_spinbox_limits()
+                        self._update_n_label()
                         self._prune_requests_above(pic_n)
 
             n_active = self.num_floors.get()
@@ -1618,110 +1427,7 @@ class InterfazElevadorApp:
                 continue
             cat = "PK" if r.kind in ("U", "D") else "DS"
             if (r.elev, r.floor, cat) not in expected_pairs:
-                self._register_dequeue(r.elev, r.floor, r.kind, "sync PIC")
-
-    # ===================== MOTOR LOCAL DE SIMULACION (LOOK) =====================
-    def _sim_current_waiting(self):
-        while self.sim_wait_queue:
-            idx = self.sim_wait_queue[0]
-            if self.sim_elevs[idx].state == "W":
-                return self.sim_elevs[idx]
-            self.sim_wait_queue.pop(0)
-        return None
-
-    def _sim_recompute_target(self, e: SimElevator):
-        stops = e.all_stops
-        if not stops:
-            e.target = 0
-            e.move_dir = ""
-            if e.state in ("U", "D"):
-                e.state = "I"
-            return
-
-        max_s, min_s = max(stops), min(stops)
-        if e.floor in stops and abs(e.pos - e.floor) < 0.08:
-            p_here = e.pickup_stops.get(e.floor, set())
-            serve_now = (
-                e.move_dir == ""
-                or e.floor in e.dest_stops
-                or (e.move_dir == "U" and ("U" in p_here or max_s == e.floor))
-                or (e.move_dir == "D" and ("D" in p_here or min_s == e.floor))
-            )
-            if serve_now:
-                e.target = e.floor
-                return
-        if e.move_dir == "U":
-            ahead = [
-                f for f in stops
-                if f >= e.pos - 0.02 and (f in e.dest_stops or "U" in e.pickup_stops.get(f, set()) or f == max_s)
-            ]
-            if ahead:
-                e.target = min(ahead)
-                e.state = "U"
-            else:
-                e.move_dir = "D"
-                e.state = "D"
-                below = [
-                    f for f in stops
-                    if f <= e.pos + 0.02 and (f in e.dest_stops or "D" in e.pickup_stops.get(f, set()) or f == min_s)
-                ]
-                e.target = max(below) if below else max_s
-        elif e.move_dir == "D":
-            ahead = [
-                f for f in stops
-                if f <= e.pos + 0.02 and (f in e.dest_stops or "D" in e.pickup_stops.get(f, set()) or f == min_s)
-            ]
-            if ahead:
-                e.target = max(ahead)
-                e.state = "D"
-            else:
-                e.move_dir = "U"
-                e.state = "U"
-                above = [
-                    f for f in stops
-                    if f >= e.pos - 0.02 and (f in e.dest_stops or "U" in e.pickup_stops.get(f, set()) or f == max_s)
-                ]
-                e.target = min(above) if above else min_s
-        else:
-            e.target = min(stops, key=lambda f: abs(f - e.pos))
-            if e.target > e.pos:
-                e.move_dir = "U"
-                e.state = "U"
-            elif e.target < e.pos:
-                e.move_dir = "D"
-                e.state = "D"
-            else:
-                e.state = "U" if e.move_dir != "D" else "D"
-
-    def _sim_dispatch_cost(self, e: SimElevator, user_floor: int, req_dir: str) -> tuple[float, str]:
-        stops = e.all_stops
-        load = len(stops)
-        if e.state == "I":
-            return abs(e.pos - user_floor), f"Libre P{e.floor:02d}"
-        if e.state in ("U", "D"):
-            if e.move_dir == "U":
-                far = max(stops) if stops else e.pos
-                if req_dir == "U" and user_floor >= e.pos + 0.15:
-                    inter = sum(1 for f in stops if e.pos < f < user_floor)
-                    return (user_floor - e.pos) + 0.5 * inter, f"De paso ▲ ({inter} int.)"
-                inter = sum(1 for f in stops if f >= e.pos)
-                return max(0.0, far - e.pos) + abs(far - user_floor) + 0.8 * inter + 1.0, f"Sube a P{int(far):02d} y baja"
-            if e.move_dir == "D":
-                far = min(stops) if stops else e.pos
-                if req_dir == "D" and user_floor <= e.pos - 0.15:
-                    inter = sum(1 for f in stops if user_floor < f < e.pos)
-                    return (e.pos - user_floor) + 0.5 * inter, f"De paso ▼ ({inter} int.)"
-                inter = sum(1 for f in stops if f <= e.pos)
-                return max(0.0, e.pos - far) + abs(user_floor - far) + 0.8 * inter + 1.0, f"Baja a P{int(far):02d} y sube"
-        if e.state == "O":
-            if e.floor == user_floor:
-                return 0.4, f"Abierto en P{user_floor:02d}"
-            return abs(e.pos - user_floor) + 1.8 + 0.8 * load, f"Descenso (carga={load})"
-        if e.state == "W":
-            if e.floor == user_floor:
-                return 0.6, f"Abordando P{user_floor:02d}"
-            return abs(e.pos - user_floor) + 3.8 + 1.0 * load, f"Espera (carga={load})"
-        return 99.0, "No disponible"
+                self._register_dequeue(r.elev, r.floor, r.kind)
 
     def _describe_cost_reason(self, elev: int, fl: int, dr: str) -> str:
         st, cur = self.states[elev], self.floors[elev]
@@ -1738,322 +1444,12 @@ class InterfazElevadorApp:
             return f"Descenso P{cur:02d}"
         return "Emergencia"
 
-    def _sim_hall_call(self, user_floor: int, req_dir: str):
-        if self.emergency:
-            self._log_flow("emg", "! Bloqueado por emergencia.")
-            return
-        self._set_algo_stage(2, 2.2)
-
-        scored = [self._sim_dispatch_cost(e, user_floor, req_dir) for e in self.sim_elevs]
-        costs = [c for c, _ in scored]
-        reasons = [r for _, r in scored]
-        chosen_idx = min(range(3), key=lambda i: costs[i])
-
-        for i, e in enumerate(self.sim_elevs):
-            if req_dir in e.pickup_stops.get(user_floor, set()):
-                chosen_idx = i
-                reasons[i] = "Ya asignado"
-                break
-
-        chosen = self.sim_elevs[chosen_idx]
-        self.sim_active_idx = chosen_idx
-        dir_lbl = "SUBIR ▲" if req_dir == "U" else "BAJAR ▼"
-        self.last_dispatch = {
-            "floor": user_floor,
-            "dir": req_dir,
-            "chosen": chosen_idx,
-            "costs": costs,
-            "reasons": reasons,
-            "summary": f"P{user_floor:02d} ({dir_lbl}) → E{chosen_idx + 1} (costo {costs[chosen_idx]:.1f})",
-        }
-
-        if chosen.floor == user_floor and chosen.state in ("I", "O", "W"):
-            chosen.state = "W"
-            chosen.door_timer = 0
-            chosen.boarding_timer = 300
-            chosen.boarding_count = 0
-            if chosen_idx not in self.sim_wait_queue:
-                self.sim_wait_queue.append(chosen_idx)
-            self.last_status_msg = f"E{chosen.idx} P{user_floor:02d} Abierto"
-            self._log_flow("deq", f"● E{chosen.idx} ya en P{user_floor:02d} → Puerta ABIERTA.")
-            self._set_algo_stage(5, 2.0)
-        else:
-            chosen.pickup_stops.setdefault(user_floor, set()).add(req_dir)
-            self._register_enqueue(chosen_idx, user_floor, req_dir)
-            if chosen.state == "I":
-                chosen.state = "U" if user_floor >= chosen.pos else "D"
-                chosen.move_dir = chosen.state
-            if chosen.state in ("U", "D"):
-                self._sim_recompute_target(chosen)
-            self.last_status_msg = f"E{chosen.idx}->P{user_floor:02d} ({dir_lbl[:3]})"
-            self._set_algo_stage(4, 2.0)
-
-        self._sync_from_sim()
-        self._invalidate_views()
-
-    def _sim_cabin_dest(self, dest: int):
-        if self.emergency:
-            return
-        e = self._sim_current_waiting() or self.sim_elevs[self.sim_active_idx]
-        if self._elev_pax_count(e.idx - 1) >= 13:
-            self._show_capacity_alert(e.idx - 1)
-            self._sync_from_sim()
-            return
-        if dest == e.floor:
-            self.last_status_msg = f"Ya en Piso {dest:02d}!"
-            return
-
-        e.dest_stops.add(dest)
-        self._register_enqueue(e.idx - 1, dest, "C")
-        if e.state == "W":
-            e.boarding_count += 1
-            e.boarding_timer = 110
-        elif e.state == "I":
-            e.state = "U" if dest > e.pos else "D"
-            e.move_dir = e.state
-            self._sim_recompute_target(e)
-        elif e.state in ("U", "D"):
-            self._sim_recompute_target(e)
-
-        self.last_status_msg = f"E{e.idx} +P{dest:02d} en cola"
-        self._set_algo_stage(4, 1.8)
-        self._sync_from_sim()
-        self._invalidate_views()
-
-    def _sim_open_door(self):
-        if self.emergency:
-            return
-        e = self._sim_current_waiting() or self.sim_elevs[self.sim_active_idx]
-        if e.state in ("I", "O", "W"):
-            if e.state in ("I", "O"):
-                e.state = "O"
-                e.door_timer = 65
-            elif e.state == "W":
-                e.boarding_timer = 110 if e.boarding_count > 0 else 300
-            self.last_status_msg = f"E{e.idx} Puerta ABIER."
-            self._sync_from_sim()
-
-    def _sim_close_door(self):
-        if self.emergency:
-            return
-        e = self._sim_current_waiting() or self.sim_elevs[self.sim_active_idx]
-        if e.state in ("W", "O"):
-            if (e.idx - 1) in self.sim_wait_queue:
-                self.sim_wait_queue.remove(e.idx - 1)
-            e.door_timer = 0
-            e.boarding_timer = 0
-            e.boarding_count = 0
-            if e.has_stops:
-                e.state = "U" if e.move_dir != "D" else "D"
-                self._sim_recompute_target(e)
-                self.last_status_msg = f"E{e.idx}->Dest P{e.target:02d}"
-            else:
-                e.state = "I"
-                e.move_dir = ""
-                e.target = 0
-                self.last_status_msg = f"E{e.idx} Puerta CERRA."
-            self._sync_from_sim()
-
-    def _sim_toggle_emergency(self):
-        self.emergency = not self.emergency
-        if self.emergency:
-            self.buzzer_active = True
-            for e in self.sim_elevs:
-                e.prev_state = e.state
-                e.state = "E"
-            self._log_flow("emg", "! EMERGENCIA activada.")
-        else:
-            self.buzzer_active = False
-            for e in self.sim_elevs:
-                e.state = e.prev_state if e.prev_state != "E" else "I"
-            self.last_status_msg = "Sistema normal"
-            self._log_flow("info", "✓ Emergencia desactivada.")
-        self._sync_from_sim()
-
-    def _sim_step(self):
-        if self.emergency:
-            return
-        self.buzzer_active = False
-        step = 0.022
-
-        for e in self.sim_elevs:
-            idx = e.idx - 1
-            if e.state == "O":
-                e.door_timer -= 1
-                e.door_open_pct = 1.0 if e.door_timer > 14 else max(0.0, e.door_timer / 14.0)
-                if e.door_timer <= 0:
-                    e.door_open_pct = 0.0
-                    if e.has_stops:
-                        e.state = "U" if e.move_dir != "D" else "D"
-                        self._sim_recompute_target(e)
-                    else:
-                        e.state = "I"
-                        e.move_dir = ""
-                        e.target = 0
-                continue
-
-            if e.state == "W":
-                if e.boarding_timer > 0:
-                    e.boarding_timer -= 1
-                    if e.boarding_timer > 14:
-                        e.door_open_pct = min(1.0, e.door_open_pct + 0.08)
-                    else:
-                        e.door_open_pct = max(0.0, e.boarding_timer / 14.0)
-                    if e.boarding_timer <= 0:
-                        was_active = (self._sim_current_waiting() is e)
-                        if idx in self.sim_wait_queue:
-                            self.sim_wait_queue.remove(idx)
-                        if was_active and self.kp_mode == 0:
-                            self.kp_buf = ""
-                        e.boarding_count = 0
-                        e.door_open_pct = 0.0
-                        if e.has_stops:
-                            e.state = "U" if e.move_dir != "D" else "D"
-                            self._sim_recompute_target(e)
-                            self.last_status_msg = f"E{e.idx}->Dest P{e.target:02d}"
-                        else:
-                            e.state = "I"
-                            e.move_dir = ""
-                            e.target = 0
-                            self.last_status_msg = f"E{e.idx} Puerta CERRA."
-                else:
-                    e.door_open_pct = min(1.0, e.door_open_pct + 0.08)
-                continue
-
-            if e.state in ("U", "D"):
-                e.door_open_pct = max(0.0, e.door_open_pct - 0.1)
-                if e.target == 0:
-                    self._sim_recompute_target(e)
-                if e.target == 0:
-                    continue
-
-                dest = e.target
-                if abs(e.pos - dest) <= step:
-                    e.pos = float(dest)
-                    e.floor = dest
-                    e.target = 0
-                    self.sim_active_idx = idx
-                    self.buzzer_active = True
-
-                    all_s = e.all_stops
-                    has_above = any(f > dest for f in all_s)
-                    has_below = any(f < dest for f in all_s)
-
-                    had_dest = dest in e.dest_stops
-                    e.dest_stops.discard(dest)
-                    if had_dest:
-                        self._register_dequeue(idx, dest, "C", "pasajero baja")
-
-                    p_dirs = e.pickup_stops.get(dest, set())
-                    had_pickup = False
-                    if e.move_dir == "U":
-                        if "U" in p_dirs:
-                            p_dirs.discard("U")
-                            had_pickup = True
-                            self._register_dequeue(idx, dest, "U", "aborda ▲")
-                        if not has_above and "D" in p_dirs:
-                            p_dirs.discard("D")
-                            had_pickup = True
-                            e.move_dir = "D"
-                            self._register_dequeue(idx, dest, "D", "giro LOOK ▼")
-                    elif e.move_dir == "D":
-                        if "D" in p_dirs:
-                            p_dirs.discard("D")
-                            had_pickup = True
-                            self._register_dequeue(idx, dest, "D", "aborda ▼")
-                        if not has_below and "U" in p_dirs:
-                            p_dirs.discard("U")
-                            had_pickup = True
-                            e.move_dir = "U"
-                            self._register_dequeue(idx, dest, "U", "giro LOOK ▲")
-                    else:
-                        for d_rem in list(p_dirs):
-                            p_dirs.discard(d_rem)
-                            had_pickup = True
-                            e.move_dir = d_rem
-                            self._register_dequeue(idx, dest, d_rem, "aborda")
-
-                    # Seguro anti-bucle: si llego sin consumir nada, atender lo pendiente en este piso
-                    if not had_dest and not had_pickup and p_dirs:
-                        for d_rem in list(p_dirs):
-                            p_dirs.discard(d_rem)
-                            had_pickup = True
-                            e.move_dir = d_rem
-                            self._register_dequeue(idx, dest, d_rem, "aborda")
-
-                    if not p_dirs and dest in e.pickup_stops:
-                        e.pickup_stops.pop(dest, None)
-
-                    if had_pickup:
-                        e.state = "W"
-                        e.boarding_count = 0
-                        e.boarding_timer = 300
-                        if idx not in self.sim_wait_queue:
-                            self.sim_wait_queue.append(idx)
-                        self.last_status_msg = f"E{e.idx} P{dest:02d} Abierto"
-                    else:
-                        e.state = "O"
-                        e.door_timer = 65
-                        self.last_status_msg = f"E{e.idx} llego P{dest:02d}"
-                elif dest > e.pos:
-                    e.move_dir = "U"
-                    e.state = "U"
-                    e.pos += step
-                    e.floor = int(round(e.pos))
-                else:
-                    e.move_dir = "D"
-                    e.state = "D"
-                    e.pos -= step
-                    e.floor = int(round(e.pos))
-            else:
-                e.door_open_pct = max(0.0, e.door_open_pct - 0.1)
-
-        self._sync_from_sim()
-
-    def _sync_from_sim(self):
-        for i, e in enumerate(self.sim_elevs):
-            self.floors[i] = e.floor
-            self.pos[i] = e.pos
-            self.states[i] = "E" if self.emergency else e.state
-            self.targets[i] = e.target
-            self.door_target_pct[i] = 1.0 if (e.state in ("W", "O") and e.door_open_pct >= 0.99) else e.door_open_pct
-
-        if self.emergency:
-            self.lcd_line1_txt = "!! EMERGENCIA !!"
-            self.lcd_line2_txt = "Pulsa * reanudar"
-        else:
-            d_ch = [self._dir_char_for(i) for i in range(3)]
-            self.lcd_line1_txt = f"1:{self.floors[0]:02d}{d_ch[0]} 2:{self.floors[1]:02d}{d_ch[1]} 3:{self.floors[2]:02d}{d_ch[2]}"
-            w_e = self._sim_current_waiting()
-            if self.kp_mode == 1:
-                b = self.kp_buf.ljust(2, "_")
-                self.lcd_line2_txt = f"Sel.Piso:{b} #=OK"
-            elif self.kp_mode == 2:
-                self.lcd_line2_txt = f"P{self.kp_floor:02d}: SUBIR/BAJAR"
-            elif w_e is not None:
-                if self.kp_buf:
-                    b = self.kp_buf.ljust(2, "_")
-                    self.lcd_line2_txt = f"E{w_e.idx} Dest:{b} #=OK"
-                elif w_e.boarding_count > 0:
-                    secs = max(1, int((w_e.boarding_timer * 33) / 1000) + 1)
-                    self.lcd_line2_txt = f"E{w_e.idx} Q:{len(w_e.dest_stops):02d} {secs}s C=Ir"
-                else:
-                    self.lcd_line2_txt = f"E{w_e.idx} Dest:__ #=OK"
-            else:
-                self.lcd_line2_txt = self.last_status_msg[:16]
-
     def _dir_char_for(self, i: int) -> str:
         st = self.states[i]
         return "!" if st == "E" else ("^" if st == "U" else ("v" if st == "D" else ("O" if st in ("W", "O") else " ")))
 
     # ===================== BUCLE PRINCIPAL (30 FPS) =====================
     def _tick(self):
-        if not self.connected:
-            self._blink_counter += 1
-            if self._blink_counter >= 10:
-                self._blink_counter = 0
-                self.blink_on = not self.blink_on
-
         if self.connected:
             self._pump_tx()
             self._poll_serial()
@@ -2066,8 +1462,6 @@ class InterfazElevadorApp:
                     if abs(step) < 0.018:
                         step = 0.018 if diff > 0 else -0.018
                     self.pos[i] += step
-        else:
-            self._sim_step()
 
         # Animacion suave de apertura y cierre de puertas
         for i in range(3):
@@ -2329,33 +1723,24 @@ class InterfazElevadorApp:
 
                 # Dibujar pasajeros pixel-art DENTRO de la cabina (detras de las hojas de puerta)
                 if pax_list:
-                    vis_pax = pax_list[:13]
-                    n_vis = len(vis_pax)
+                    vis_pax = pax_list[:MAX_PAX_PER_ELEV]
                     usable_h = max(10.0, cab_h - 5.0)
                     full_open_w = inner_w * 0.84
-                    if n_vis <= 6:
-                        max_w_each = (full_open_w - 4.0) / max(1, n_vis)
-                        spr_h = max(8.0, min(usable_h, max_w_each * (13.0 / 7.0), 32.0))
-                        spr_w = spr_h * (7.0 / 13.0)
-                        spacing = min(spr_w + 2.5, (full_open_w - 4.0) / max(1, n_vis))
-                        start_x = cx - spacing * (n_vis - 1) / 2.0
-                        for pk_i, p_obj in enumerate(vis_pax):
-                            self._draw_passenger_sprite(c, start_x + pk_i * spacing, cab_y2 - 2.5, spr_h, p_obj["variant"])
-                    else:
-                        back_row = vis_pax[:7]
-                        front_row = vis_pax[7:]
-                        cols_max = max(len(back_row), len(front_row))
-                        max_w_each = (full_open_w - 4.0) / max(1, cols_max)
-                        spr_h = max(7.0, min(usable_h * 0.72, max_w_each * (13.0 / 7.0), 22.0))
-                        spr_w = spr_h * (7.0 / 13.0)
-                        y_front = cab_y2 - 2.5
-                        y_back = max(cab_y1 + 2.5 + spr_h, y_front - usable_h * 0.28)
-                        for row_pax, ry in ((back_row, y_back), (front_row, y_front)):
-                            cnt_r = len(row_pax)
-                            sp_r = min(spr_w + 1.5, (full_open_w - 4.0) / max(1, cnt_r))
-                            sx_r = cx - sp_r * (cnt_r - 1) / 2.0
-                            for pk_i, p_obj in enumerate(row_pax):
-                                self._draw_passenger_sprite(c, sx_r + pk_i * sp_r, ry, spr_h, p_obj["variant"])
+                    two_rows = len(vis_pax) > 6
+                    rows_pax = ((vis_pax[:7], max(cab_y1 + 2.5 + 10.0, cab_y2 - 2.5 - usable_h * 0.28)),
+                                (vis_pax[7:], cab_y2 - 2.5)) if two_rows else ((vis_pax, cab_y2 - 2.5),)
+                    cols_max = max(len(r) for r, _ in rows_pax)
+                    max_w_each = (full_open_w - 4.0) / max(1, cols_max)
+                    spr_h = max(7.0 if two_rows else 8.0,
+                                min(usable_h * (0.76 if two_rows else 1.0), max_w_each * (23.0 / 13.0), 24.0 if two_rows else 34.0))
+                    spr_w = spr_h * (13.0 / 23.0)
+                    pad_sp = 1.5 if two_rows else 2.5
+                    for row_pax, ry in rows_pax:
+                        ry_adj = max(cab_y1 + 2.5 + spr_h, ry) if two_rows else ry
+                        sp_r = min(spr_w + pad_sp, (full_open_w - 4.0) / max(1, len(row_pax)))
+                        sx_r = cx - sp_r * (len(row_pax) - 1) / 2.0
+                        for pk_i, p_obj in enumerate(row_pax):
+                            self._draw_passenger_sprite(c, sx_r + pk_i * sp_r, ry_adj, spr_h, p_obj["variant"])
 
             # Hojas solidas de puerta ENCIMA (se cierran por completo al viajar)
             door_w = max(2.5, (inner_w - open_w) / 2.0)
@@ -2367,125 +1752,32 @@ class InterfazElevadorApp:
             if open_w > 6.0 and pax_list:
                 c.create_text(cab_x1 + 5, cab_y1 + 8, text=f"E{idx + 1}",
                               fill=PAL["cab_txt"], font=("Segoe UI", 6, "bold"), anchor="w")
-                if len(pax_list) > 13:
-                    c.create_text(cab_x2 - 4, cab_y1 + 8, text=f"+{len(pax_list) - 13}",
-                                  fill=PAL["btn_blue"], font=("Consolas", 6, "bold"), anchor="e")
             else:
                 lbl_sz = max(7, int(min(10, cab_h * 0.36)))
                 c.create_text(cx, (cab_y1 + cab_y2) / 2.0, text=f"E{idx + 1}",
                               fill=PAL["cab_txt"], font=("Segoe UI", lbl_sz, "bold"), anchor="center")
 
     def _draw_passenger_sprite(self, c: tk.Canvas, cx: float, y_bot: float, height: float, variant: int):
-        """Dibuja uno de los 4 pixel arts de pasajero (7x13) escalado limpiamente."""
-        # Paletas exactas de los 4 personajes adjuntos
-        sprites = [
-            # 0: Rubio con traje negro, camisa azul claro y corbata cafe
-            (
-                {
-                    "H": "#d8aa6e", "S": "#f7c2b0", "K": "#111111", "R": "#ee8d8d",
-                    "B": "#5ea7f5", "T": "#5e2b0d", "C": "#111111", "P": "#111111",
-                },
-                [
-                    ".HHHHH.",
-                    ".HHHHH.",
-                    ".SHKHS.",
-                    ".RSSSR.",
-                    ".BBTBB.",
-                    "CCTTTCC",
-                    "CCCCCCC",
-                    "CCCCCCC",
-                    "BCCCCCB",
-                    "S.PPP.S",
-                    "..P.P..",
-                    "..P.P..",
-                    ".PP.PP.",
-                ],
-            ),
-            # 1: Cabello cafe oscuro, camisa azul y corbata cafe
-            (
-                {
-                    "H": "#4a250a", "S": "#f7c2b0", "K": "#111111", "R": "#ee8d8d",
-                    "B": "#5ea7f5", "T": "#6b310e", "P": "#111111",
-                },
-                [
-                    ".HHHHH.",
-                    ".HHHHH.",
-                    ".SHKHS.",
-                    ".RSSSR.",
-                    ".BBTBB.",
-                    "BBBTBBB",
-                    "BBBTBBB",
-                    "BBBBBBB",
-                    "BBBBBBB",
-                    "S.PPP.S",
-                    "..P.P..",
-                    "..P.P..",
-                    ".PP.PP.",
-                ],
-            ),
-            # 2: Rubio, camisa azul y corbata cafe
-            (
-                {
-                    "H": "#d8aa6e", "S": "#f7c2b0", "K": "#111111", "R": "#ee8d8d",
-                    "B": "#5ea7f5", "T": "#6b310e", "P": "#111111",
-                },
-                [
-                    ".HHHHH.",
-                    ".HHHHH.",
-                    ".SHKHS.",
-                    ".RSSSR.",
-                    ".BBTBB.",
-                    "BBBTBBB",
-                    "BBBTBBB",
-                    "BBBBBBB",
-                    "BBBBBBB",
-                    "S.PPP.S",
-                    "..P.P..",
-                    "..P.P..",
-                    ".PP.PP.",
-                ],
-            ),
-            # 3: Cabello rojo vino, vestido cafe oliva con cinturon negro
-            (
-                {
-                    "H": "#7d0c0c", "S": "#f7c2b0", "K": "#111111", "R": "#ee8d8d",
-                    "W": "#ffffff", "D": "#5c430d", "E": "#1e1e1e",
-                },
-                [
-                    ".HHHHH.",
-                    "HHHHHHH",
-                    "HSHKHSH",
-                    "HRSSSRH",
-                    "..EEE..",
-                    ".DDWDD.",
-                    "DDDDDDD",
-                    "DDDDDDD",
-                    "DEEEEED",
-                    "SDDDDDS",
-                    "..S.S..",
-                    "..S.S..",
-                    "..D.D..",
-                ],
-            ),
-        ]
-        palette, rows = sprites[variant % 4]
-        ps = height / 13.0
-        x0 = cx - (7.0 * ps) / 2.0
-        y0 = y_bot - height
+        """Dibuja uno de los 5 pixel arts de los Simpson conservando sus alturas relativas."""
+        rows = PAX_SPRITES[variant % len(PAX_SPRITES)]
+        cols = len(rows[0])
+        ps = height / 23.0
+        x0 = cx - (cols * ps) / 2.0
+        y0 = y_bot - len(rows) * ps
         for r_i, row in enumerate(rows):
             col_i = 0
-            while col_i < 7:
+            while col_i < cols:
                 ch = row[col_i]
                 if ch == ".":
                     col_i += 1
                     continue
                 end_i = col_i + 1
-                while end_i < 7 and row[end_i] == ch:
+                while end_i < cols and row[end_i] == ch:
                     end_i += 1
                 c.create_rectangle(
                     x0 + col_i * ps, y0 + r_i * ps,
                     x0 + end_i * ps, y0 + (r_i + 1) * ps,
-                    fill=palette[ch], outline=""
+                    fill=PAX_PAL[ch], outline=""
                 )
                 col_i = end_i
 

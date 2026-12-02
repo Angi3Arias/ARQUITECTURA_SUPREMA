@@ -1,30 +1,15 @@
 /*
  * File:   LOGIC_TEST.c
- * Author: santo
- *
- * Elevador Supremo — Firmware robusto multi-usuario con algoritmo LOOK colectivo
+ * Elevador Supremo — Controlador multi-usuario (algoritmo LOOK colectivo)
  * PIC18F4550 @ 8 MHz | LCD 16x2 | Teclado 4x4 | 2 Botones | 9 LEDs | Buzzer 5V | UART 9600
- *
- * Correcciones clave:
- *  - UART RX por interrupcion (buffer circular 64 B) + TX no bloqueante (256 B): cero perdida
- *    de comandos N:XX o rafagas de peticiones.
- *  - Mascara de bits en paradas[3][21] (BIT_UP | BIT_DOWN | BIT_DEST): nunca sobreescribe
- *    peticiones simultaneas en un mismo piso.
- *  - Cola FIFO cola_espera[3] para elevadores en ESPERA_DEST: el teclado nunca salta de cabina.
- *  - Recalculo completo al cambiar num_pisos (4..20): poda paradas, ajusta objetivos, puertas y piso_usr.
- *  - Costo de despacho balanceado por carga y paradas intermedias + telemetria enriquecida (S y E).
  */
 
 #define _XTAL_FREQ 8000000UL
 #include "config.h"
-#include <xc.h>
 #include <string.h>
 
 // ===================== CONFIGURACION =====================
 #define PISOS_INICIAL   12      // Pisos iniciales (configurable 4..99 via UART N:XX)
-// 0 = Buzzer ACTIVO 5V (nivel DC estable en RB5; Proteus componente BUZZER)
-// 1 = Buzzer PASIVO (onda cuadrada 2 kHz en RB5 — fisico actual; en Proteus usar SOUNDER o BUZZER)
-#define BUZZER_PASIVO   1
 #define T_POR_PISO      200     // 200 x 10ms = 2.0 s por piso
 #define T_ENCOLAR       450     // 450 x 10ms = 4.5 s ventana para encolar varios destinos
 #define T_ESPERA_IDLE   1000    // 1000 x 10ms = 10.0 s cierre automatico si nadie elige destino
@@ -77,7 +62,7 @@ int cont_parp = 0, cont_uart = 0;
 char msg_lcd[17] = "Presiona A: Piso", prev_l1[17] = "", prev_l2[17] = "";
 char tecla_ant = 0, tecla_cand = 0;
 unsigned char tecla_cnt = 0, deb_tecla = 0;
-int  subir_ant = 1, bajar_ant = 1;
+unsigned char subir_ant = 1, bajar_ant = 1;
 unsigned char subir_low = 0, bajar_low = 0;
 unsigned char deb_subir = 0, deb_bajar = 0;
 
@@ -184,28 +169,21 @@ void LCD_CargarHomero(void) {
 }
 
 void LCD_Bienvenida(void) {
-    static const char T1[12] = " ELEVADOR  ";
-    static const char T2[12] = " SUPREMO!  ";
-    int i;
+    static const char *const T[2] = { " ELEVADOR  ", " SUPREMO!  " };
+    unsigned char fila, i;
     LCD_CargarHomero();
-    // Fila 0: 2 espacios + Homero (0,1,2) + " ELEVADOR  "
-    LCD_Byte(0x80, 0);
-    LCD_Byte(' ', 1); LCD_Byte(' ', 1);
-    LCD_Byte(0, 1);   LCD_Byte(1, 1);   LCD_Byte(2, 1);
-    for (i = 0; i < 11; i++) LCD_Byte((unsigned char)T1[i], 1);
-    // Fila 1: 2 espacios + Homero (3,4,5) + " SUPREMO!  "
-    LCD_Byte(0xC0, 0);
-    LCD_Byte(' ', 1); LCD_Byte(' ', 1);
-    LCD_Byte(3, 1);   LCD_Byte(4, 1);   LCD_Byte(5, 1);
-    for (i = 0; i < 11; i++) LCD_Byte((unsigned char)T2[i], 1);
-
+    for (fila = 0; fila < 2; fila++) {
+        LCD_Byte(fila ? 0xC0 : 0x80, 0);
+        LCD_Byte(' ', 1); LCD_Byte(' ', 1);
+        for (i = 0; i < 3; i++) LCD_Byte((unsigned char)(fila * 3U + i), 1);
+        for (i = 0; i < 11; i++) LCD_Byte((unsigned char)T[fila][i], 1);
+    }
     for (i = 0; i < 200; i++) __delay_ms(10); // 2.0 s de bienvenida
     prev_l1[0] = '\0';
     prev_l2[0] = '\0';
 }
 
-unsigned char UART_TxFree(void);
-void UART_PutStr(const char *s);
+void UART_EmitLcd(const char *l);
 
 void LCD_Linea(unsigned char fila, const char *txt) {
     char *cache = (fila == 0) ? prev_l1 : prev_l2;
@@ -218,11 +196,7 @@ void LCD_Linea(unsigned char fila, const char *txt) {
     memcpy(cache, l, 17);
     LCD_Byte(fila ? 0xC0 : 0x80, 0);
     for (i = 0; i < 16; i++) LCD_Byte((unsigned char)l[i], 1);
-    if (fila == 1 && UART_TxFree() >= 22U) {
-        UART_PutStr("L,");
-        UART_PutStr(l);
-        UART_PutStr("\r\n");
-    }
+    if (fila == 1) UART_EmitLcd(l);
 }
 
 // ===================== 2. TECLADO 4x4 Y UART 9600 BPS =====================
@@ -311,32 +285,22 @@ char estado_char(int e) {
 }
 
 char puerta_nivel(int e) {
-    int r;
-    if (estado[e] == LIBRE || estado[e] == MOVIENDO) return '0';
-    if (estado[e] == ESPERA_DEST) {
+    if (estado[e] == ESPERA_DEST || estado[e] == LLEGO) {
         if (reloj_puerta[e] > 45) return '9';
-        r = reloj_puerta[e] / 5;
-        return dig(r > 9 ? 9 : r);
-    }
-    if (estado[e] == LLEGO) {
-        if (reloj_puerta[e] > 45) return '9';
-        r = reloj_puerta[e] / 5;
+        int r = reloj_puerta[e] / 5;
         return dig(r > 9 ? 9 : r);
     }
     return '0';
 }
 
-void UART_EmitEnq(int e, int fl, char tipo) {
-    if (UART_TxFree() < 16U) return;
-    UART_PutStr("E,ENQ,");
-    UART_PutChar(dig(e)); UART_PutChar(',');
-    UART_Put2d(fl);       UART_PutChar(',');
-    UART_PutChar(tipo);   UART_PutStr("\r\n");
+void UART_EmitLcd(const char *l) {
+    if (UART_TxFree() < 22U) return;
+    UART_PutStr("L,"); UART_PutStr(l); UART_PutStr("\r\n");
 }
 
-void UART_EmitDeq(int e, int fl, char tipo) {
+void UART_EmitStop(const char *tag, int e, int fl, char tipo) {
     if (UART_TxFree() < 16U) return;
-    UART_PutStr("E,DEQ,");
+    UART_PutStr(tag);
     UART_PutChar(dig(e)); UART_PutChar(',');
     UART_Put2d(fl);       UART_PutChar(',');
     UART_PutChar(tipo);   UART_PutStr("\r\n");
@@ -345,37 +309,22 @@ void UART_EmitDeq(int e, int fl, char tipo) {
 void UART_EmitDsp(int fl, char dir_c, int chosen, int c0, int c1, int c2) {
     if (UART_TxFree() < 34U) return;
     UART_PutStr("E,DSP,");
-    UART_Put2d(fl); UART_PutChar(',');
-    UART_PutChar(dir_c); UART_PutChar(',');
+    UART_Put2d(fl); UART_PutChar(','); UART_PutChar(dir_c); UART_PutChar(',');
     UART_PutChar(dig(chosen)); UART_PutChar(',');
     UART_PutInt(c0); UART_PutChar(',');
     UART_PutInt(c1); UART_PutChar(',');
     UART_PutInt(c2); UART_PutStr("\r\n");
 }
 
-void UART_EmitCfg(int n, int podadas) {
+void UART_EmitCfg(int n) {
     if (UART_TxFree() < 18U) return;
-    UART_PutStr("E,CFG,");
-    UART_Put2d(n); UART_PutChar(',');
-    UART_PutInt(podadas); UART_PutStr("\r\n");
+    UART_PutStr("E,CFG,"); UART_Put2d(n); UART_PutStr(",0\r\n");
 }
 
-void UART_EmitCfgErr(void) {
+void UART_EmitFlag(const char *tag, unsigned char v) {
     if (UART_TxFree() < 12U) return;
-    UART_PutStr("E,ERR,CFG\r\n");
-}
-
-void UART_EmitEmg(unsigned char act) {
-    if (UART_TxFree() < 10U) return;
-    UART_PutStr("E,EMG,");
-    UART_PutChar(act ? '1' : '0');
-    UART_PutStr("\r\n");
-}
-
-void UART_EmitBlink(unsigned char on) {
-    if (UART_TxFree() < 9U) return;
-    UART_PutStr("E,BL,");
-    UART_PutChar(on ? '1' : '0');
+    UART_PutStr(tag);
+    UART_PutChar(v ? '1' : '0');
     UART_PutStr("\r\n");
 }
 
@@ -435,12 +384,6 @@ int elev_esperando(void) {
     return -1;
 }
 
-int tiene_paradas(int e) {
-    int p;
-    for (p = 1; p <= num_pisos; p++) if (paradas[e][p]) return 1;
-    return 0;
-}
-
 int contar_paradas(int e) {
     int p, c = 0;
     for (p = 1; p <= num_pisos; p++) if (paradas[e][p]) c++;
@@ -453,8 +396,24 @@ int contar_destinos(int e) {
     return c;
 }
 
+int buscar_arriba(int e, int max_p) {
+    int p;
+    for (p = piso[e] + 1; p <= num_pisos; p++) {
+        if ((paradas[e][p] & (BIT_DEST | BIT_UP)) || p == max_p) return p;
+    }
+    return 0;
+}
+
+int buscar_abajo(int e, int min_p) {
+    int p;
+    for (p = piso[e] - 1; p >= 1; p--) {
+        if ((paradas[e][p] & (BIT_DEST | BIT_DOWN)) || p == min_p) return p;
+    }
+    return 0;
+}
+
 void siguiente_objetivo(int e) {
-    int p, min_p = 99, max_p = 0;
+    int p, min_p = 99, max_p = 0, next_p;
     for (p = 1; p <= num_pisos; p++) {
         if (paradas[e][p]) {
             if (p < min_p) min_p = p;
@@ -477,35 +436,17 @@ void siguiente_objetivo(int e) {
         }
     }
     if (direccion[e] == SUBIENDO) {
-        for (p = piso[e] + 1; p <= num_pisos; p++) {
-            if ((paradas[e][p] & (BIT_DEST | BIT_UP)) || p == max_p) {
-                objetivo[e] = p;
-                return;
-            }
-        }
+        next_p = buscar_arriba(e, max_p);
+        if (next_p) { objetivo[e] = next_p; return; }
         direccion[e] = BAJANDO;
-        for (p = piso[e] - 1; p >= 1; p--) {
-            if ((paradas[e][p] & (BIT_DEST | BIT_DOWN)) || p == min_p) {
-                objetivo[e] = p;
-                return;
-            }
-        }
-        objetivo[e] = max_p;
+        next_p = buscar_abajo(e, min_p);
+        objetivo[e] = next_p ? next_p : max_p;
     } else if (direccion[e] == BAJANDO) {
-        for (p = piso[e] - 1; p >= 1; p--) {
-            if ((paradas[e][p] & (BIT_DEST | BIT_DOWN)) || p == min_p) {
-                objetivo[e] = p;
-                return;
-            }
-        }
+        next_p = buscar_abajo(e, min_p);
+        if (next_p) { objetivo[e] = next_p; return; }
         direccion[e] = SUBIENDO;
-        for (p = piso[e] + 1; p <= num_pisos; p++) {
-            if ((paradas[e][p] & (BIT_DEST | BIT_UP)) || p == max_p) {
-                objetivo[e] = p;
-                return;
-            }
-        }
-        objetivo[e] = min_p;
+        next_p = buscar_arriba(e, max_p);
+        objetivo[e] = next_p ? next_p : min_p;
     } else {
         int mejor = min_p, d = 200;
         for (p = 1; p <= num_pisos; p++) {
@@ -519,52 +460,31 @@ void siguiente_objetivo(int e) {
     }
 }
 
-// Costo en decimas de piso (considera distancia, direccion, paradas intermedias y carga)
+// Costo en decimas de piso (distancia, direccion, paradas intermedias y carga)
 int costo_elevador(int e, int p_usr, int dir) {
-    int p, lejano = piso[e], inter = 0;
-    int carga = contar_paradas(e);
-
-    if (estado[e] == LIBRE) {
-        return vabs(piso[e] - p_usr) * 10;
-    }
-    if (estado[e] == MOVIENDO) {
-        if (direccion[e] == SUBIENDO) {
-            if (dir == SUBIENDO && p_usr > piso[e]) {
-                for (p = piso[e] + 1; p < p_usr; p++) if (paradas[e][p]) inter++;
-                return (p_usr - piso[e]) * 10 + inter * 5;
-            }
-            for (p = piso[e]; p <= num_pisos; p++) {
-                if (paradas[e][p]) { lejano = p; inter++; }
-            }
-            return (lejano - piso[e]) * 10 + vabs(lejano - p_usr) * 10 + inter * 8 + 10;
+    int p, lejano = piso[e], inter = 0, carga = contar_paradas(e);
+    if (estado[e] == LIBRE) return vabs(piso[e] - p_usr) * 10;
+    if (estado[e] == MOVIENDO && (direccion[e] == SUBIENDO || direccion[e] == BAJANDO)) {
+        int sub = (direccion[e] == SUBIENDO);
+        int paso = sub ? 1 : -1;
+        if (dir == direccion[e] && (sub ? (p_usr > piso[e]) : (p_usr < piso[e]))) {
+            for (p = piso[e] + paso; p != p_usr; p += paso) if (paradas[e][p]) inter++;
+            return vabs(p_usr - piso[e]) * 10 + inter * 5;
         }
-        if (direccion[e] == BAJANDO) {
-            if (dir == BAJANDO && p_usr < piso[e]) {
-                for (p = p_usr + 1; p < piso[e]; p++) if (paradas[e][p]) inter++;
-                return (piso[e] - p_usr) * 10 + inter * 5;
-            }
-            for (p = piso[e]; p >= 1; p--) {
-                if (paradas[e][p]) { lejano = p; inter++; }
-            }
-            return (piso[e] - lejano) * 10 + vabs(p_usr - lejano) * 10 + inter * 8 + 10;
+        for (p = piso[e]; sub ? (p <= num_pisos) : (p >= 1); p += paso) {
+            if (paradas[e][p]) { lejano = p; inter++; }
         }
-        return vabs(piso[e] - p_usr) * 10 + carga * 8;
+        return vabs(lejano - piso[e]) * 10 + vabs(lejano - p_usr) * 10 + inter * 8 + 10;
     }
-    if (estado[e] == LLEGO) {
-        if (piso[e] == p_usr) return 4;
-        return vabs(piso[e] - p_usr) * 10 + 18 + carga * 8;
-    }
-    // ESPERA_DEST
-    if (piso[e] == p_usr) return 6;
-    return vabs(piso[e] - p_usr) * 10 + 38 + carga * 10;
+    if (estado[e] == MOVIENDO) return vabs(piso[e] - p_usr) * 10 + carga * 8;
+    if (estado[e] == LLEGO)    return (piso[e] == p_usr) ? 4 : (vabs(piso[e] - p_usr) * 10 + 18 + carga * 8);
+    return (piso[e] == p_usr) ? 6 : (vabs(piso[e] - p_usr) * 10 + 38 + carga * 10); // ESPERA_DEST
 }
 
 int elevadores_en_ejecucion(void) {
     int e;
     if (emergencia) return 1;
-    for (e = 0; e < 3; e++) {
-        if (estado[e] != LIBRE || tiene_paradas(e)) return 1;
-    }
+    for (e = 0; e < 3; e++) if (estado[e] != LIBRE || contar_paradas(e)) return 1;
     return 0;
 }
 
@@ -573,7 +493,7 @@ void cambiar_num_pisos(int n) {
     if (n < 4 || n > 99) return;
     if (elevadores_en_ejecucion()) {
         poner_msg("ERR:Elev activo!");
-        UART_EmitCfgErr();
+        if (UART_TxFree() >= 12U) UART_PutStr("E,ERR,CFG\r\n");
         UART_EnviarEstado();
         return;
     }
@@ -590,7 +510,7 @@ void cambiar_num_pisos(int n) {
     }
 
     msg_elev(-1, "NEW PISOS = 00  ", 12, num_pisos);
-    UART_EmitCfg(num_pisos, 0);
+    UART_EmitCfg(num_pisos);
     UART_EnviarEstado();
 }
 
@@ -655,7 +575,7 @@ void llamar_pasillo_piso(int fl, int dir) {
     } else {
         unsigned char nueva = ((paradas[mejor][fl] & bit) == 0);
         paradas[mejor][fl] |= bit;
-        if (nueva) UART_EmitEnq(mejor, fl, dir_c);
+        if (nueva) UART_EmitStop("E,ENQ,", mejor, fl, dir_c);
         if (estado[mejor] == LIBRE) {
             estado[mejor] = MOVIENDO;
             reloj_piso[mejor] = 0;
@@ -681,7 +601,7 @@ void encolar_destino_cabina(int w, int num) {
 
     unsigned char nueva = ((paradas[w][num] & BIT_DEST) == 0);
     paradas[w][num] |= BIT_DEST;
-    if (nueva) UART_EmitEnq(w, num, 'C');
+    if (nueva) UART_EmitStop("E,ENQ,", w, num, 'C');
 
     if (estado[w] == ESPERA_DEST) {
         encolados[w]++;
@@ -703,18 +623,13 @@ void procesar_tecla(char k) {
         emergencia = !emergencia;
         modo = 0; buf_len = 0; buf[0] = '\0'; piso_usr = 0;
         if (emergencia) {
-            parpadeo = 1;
-            cont_parp = 0;
-            buzz_half = 6; // Tono suave ~833 Hz solo en emergencia
-            buzz_cnt = 0;
-#if !BUZZER_PASIVO
-            LATBbits.LATB5 = 1;
-#endif
+            parpadeo = 1; cont_parp = 0;
+            buzz_half = 6; buzz_cnt = 0; // Tono suave ~833 Hz solo en emergencia
         } else {
             beep_off();
             poner_msg("Sistema normal  ");
         }
-        UART_EmitEmg(emergencia);
+        UART_EmitFlag("E,EMG,", emergencia);
         UART_EnviarEstado();
         return;
     }
@@ -748,20 +663,20 @@ void procesar_tecla(char k) {
         return;
     }
 
-    if (k == 'B') {
-        e = (elev_esperando() >= 0) ? elev_esperando() : elev_activo;
-        if (estado[e] != MOVIENDO) {
-            if (estado[e] == LIBRE || estado[e] == LLEGO) { estado[e] = LLEGO; reloj_puerta[e] = T_BAJAR_PASAJ; }
-            else if (estado[e] == ESPERA_DEST) reloj_puerta[e] = (encolados[e] > 0) ? T_ENCOLAR : T_ESPERA_IDLE;
-            msg_elev(e, "E1 Puerta ABIER.", -1, 0);
-            UART_EnviarEstado();
-        }
-    } else if (k == 'C') {
-        e = (elev_esperando() >= 0) ? elev_esperando() : elev_activo;
-        if (estado[e] == ESPERA_DEST || estado[e] == LLEGO) {
+    if (k == 'B' || k == 'C') {
+        w = elev_esperando();
+        e = (w >= 0) ? w : elev_activo;
+        if (k == 'B') {
+            if (estado[e] != MOVIENDO) {
+                if (estado[e] == LIBRE || estado[e] == LLEGO) { estado[e] = LLEGO; reloj_puerta[e] = T_BAJAR_PASAJ; }
+                else if (estado[e] == ESPERA_DEST) reloj_puerta[e] = (encolados[e] > 0) ? T_ENCOLAR : T_ESPERA_IDLE;
+                msg_elev(e, "E1 Puerta ABIER.", -1, 0);
+                UART_EnviarEstado();
+            }
+        } else if (estado[e] == ESPERA_DEST || estado[e] == LLEGO) {
             quitar_cola_espera(e);
             reloj_puerta[e] = 0; encolados[e] = 0; buf_len = 0; buf[0] = '\0';
-            if (tiene_paradas(e)) {
+            if (contar_paradas(e)) {
                 estado[e] = MOVIENDO; reloj_piso[e] = 0; siguiente_objetivo(e);
                 msg_elev(e, "E1->Dest P00    ", 10, objetivo[e]);
             } else {
@@ -778,72 +693,40 @@ void procesar_tecla(char k) {
 }
 
 // ===================== 5. LLEGADA, MOVIMIENTO, PANTALLA Y 9 LEDS =====================
+unsigned char consumir_pickup(int e, int fl, unsigned char bit, char ch) {
+    if (!(paradas[e][fl] & bit)) return 0U;
+    paradas[e][fl] &= (unsigned char)(~bit);
+    UART_EmitStop("E,DEQ,", e, fl, ch);
+    return 1U;
+}
+
 void atender_llegada(int e) {
     int fl = piso[e], p;
-    unsigned char mask = paradas[e][fl];
     unsigned char had_pickup = 0;
-    unsigned char had_dest = (mask & BIT_DEST) ? 1U : 0U;
+    unsigned char had_dest = (paradas[e][fl] & BIT_DEST) ? 1U : 0U;
     int mas_arriba = 0, mas_abajo = 0;
 
     for (p = fl + 1; p <= num_pisos; p++) if (paradas[e][p]) { mas_arriba = 1; break; }
     for (p = fl - 1; p >= 1; p--)         if (paradas[e][p]) { mas_abajo = 1;  break; }
 
     paradas[e][fl] &= (unsigned char)(~BIT_DEST);
-    if (had_dest) UART_EmitDeq(e, fl, 'C');
+    if (had_dest) UART_EmitStop("E,DEQ,", e, fl, 'C');
 
     if (direccion[e] == SUBIENDO) {
-        if (mask & BIT_UP) {
-            paradas[e][fl] &= (unsigned char)(~BIT_UP);
-            had_pickup = 1U;
-            UART_EmitDeq(e, fl, 'U');
-        }
-        if (!mas_arriba && (mask & BIT_DOWN)) {
-            paradas[e][fl] &= (unsigned char)(~BIT_DOWN);
-            had_pickup = 1U;
-            direccion[e] = BAJANDO;
-            UART_EmitDeq(e, fl, 'D');
-        }
+        had_pickup |= consumir_pickup(e, fl, BIT_UP, 'U');
+        if (!mas_arriba && consumir_pickup(e, fl, BIT_DOWN, 'D')) { had_pickup = 1U; direccion[e] = BAJANDO; }
     } else if (direccion[e] == BAJANDO) {
-        if (mask & BIT_DOWN) {
-            paradas[e][fl] &= (unsigned char)(~BIT_DOWN);
-            had_pickup = 1U;
-            UART_EmitDeq(e, fl, 'D');
-        }
-        if (!mas_abajo && (mask & BIT_UP)) {
-            paradas[e][fl] &= (unsigned char)(~BIT_UP);
-            had_pickup = 1U;
-            direccion[e] = SUBIENDO;
-            UART_EmitDeq(e, fl, 'U');
-        }
+        had_pickup |= consumir_pickup(e, fl, BIT_DOWN, 'D');
+        if (!mas_abajo && consumir_pickup(e, fl, BIT_UP, 'U')) { had_pickup = 1U; direccion[e] = SUBIENDO; }
     } else {
-        if (mask & BIT_UP) {
-            paradas[e][fl] &= (unsigned char)(~BIT_UP);
-            had_pickup = 1U;
-            direccion[e] = SUBIENDO;
-            UART_EmitDeq(e, fl, 'U');
-        }
-        if (mask & BIT_DOWN) {
-            paradas[e][fl] &= (unsigned char)(~BIT_DOWN);
-            had_pickup = 1U;
-            if (!(mask & BIT_UP)) direccion[e] = BAJANDO;
-            UART_EmitDeq(e, fl, 'D');
-        }
+        if (consumir_pickup(e, fl, BIT_UP, 'U'))   { had_pickup = 1U; direccion[e] = SUBIENDO; }
+        if (consumir_pickup(e, fl, BIT_DOWN, 'D')) { if (!had_pickup) direccion[e] = BAJANDO; had_pickup = 1U; }
     }
 
     // Seguro anti-bucle: si se detuvo aqui sin consumir nada, atender cualquier llamada pendiente en este piso
     if (!had_dest && !had_pickup && paradas[e][fl]) {
-        if (paradas[e][fl] & BIT_UP) {
-            paradas[e][fl] &= (unsigned char)(~BIT_UP);
-            had_pickup = 1U;
-            direccion[e] = SUBIENDO;
-            UART_EmitDeq(e, fl, 'U');
-        }
-        if (paradas[e][fl] & BIT_DOWN) {
-            paradas[e][fl] &= (unsigned char)(~BIT_DOWN);
-            had_pickup = 1U;
-            if (!mas_arriba) direccion[e] = BAJANDO;
-            UART_EmitDeq(e, fl, 'D');
-        }
+        if (consumir_pickup(e, fl, BIT_UP, 'U'))   { had_pickup = 1U; direccion[e] = SUBIENDO; }
+        if (consumir_pickup(e, fl, BIT_DOWN, 'D')) { had_pickup = 1U; if (!mas_arriba) direccion[e] = BAJANDO; }
     }
 
     objetivo[e] = 0;
@@ -874,24 +757,19 @@ void actualizar_todo(void) {
             estado[0] == ESPERA_DEST || estado[0] == LLEGO ||
             estado[1] == ESPERA_DEST || estado[1] == LLEGO ||
             estado[2] == ESPERA_DEST || estado[2] == LLEGO) {
-            UART_EmitBlink(parpadeo);
+            UART_EmitFlag("E,BL,", parpadeo);
         }
     }
     if (emergencia) {
-#if BUZZER_PASIVO
-        // Unico momento en que suena el buzzer: tono suave ~833 Hz sincronizado con LEDs rojos
-        buzz_half = parpadeo ? 6 : 0;
+        buzz_half = parpadeo ? 6 : 0; // Tono ~833 Hz sincronizado con LEDs rojos
         if (!parpadeo) { LATBbits.LATB5 = 0; buzz_cnt = 0; }
-#else
-        LATBbits.LATB5 = parpadeo;
-#endif
     } else {
         beep_off();
 
         for (e = 0; e < 3; e++) {
             if (estado[e] == LLEGO) {
                 if (reloj_puerta[e] > 0 && --reloj_puerta[e] == 0) {
-                    if (tiene_paradas(e)) {
+                    if (contar_paradas(e)) {
                         estado[e] = MOVIENDO; reloj_piso[e] = 0; siguiente_objetivo(e);
                     } else {
                         estado[e] = LIBRE; direccion[e] = QUIETO;
@@ -904,7 +782,7 @@ void actualizar_todo(void) {
                     quitar_cola_espera(e);
                     if (era_activo && modo == 0) { buf_len = 0; buf[0] = '\0'; }
                     encolados[e] = 0;
-                    if (tiene_paradas(e)) {
+                    if (contar_paradas(e)) {
                         estado[e] = MOVIENDO; reloj_piso[e] = 0; siguiente_objetivo(e);
                         msg_elev(e, "E1->Dest P00    ", 10, objetivo[e]);
                     } else {
@@ -1018,11 +896,6 @@ void UART_ProcessRx(void) {
                 int fl = parse_2d(&uart_rx[2]);
                 char d = uart_rx[5];
                 if (d == 'U' || d == 'D') llamar_pasillo_piso(fl, (d == 'U') ? SUBIENDO : BAJANDO);
-            } else if (uart_rx_len >= 6 && uart_rx[0] == 'D' && uart_rx[1] == ':') {
-                // Destino directo de cabina: D:1,09 (elevador 1..3, piso 01..20)
-                int e = (uart_rx[2] - '1');
-                int fl = parse_2d(&uart_rx[4]);
-                if (e >= 0 && e <= 2) encolar_destino_cabina(e, fl);
             } else if (uart_rx[0] == 'R') {
                 reiniciar_sistema();
             }
@@ -1031,6 +904,22 @@ void UART_ProcessRx(void) {
             uart_rx[uart_rx_len++] = c;
         }
     }
+}
+
+unsigned char leer_boton(unsigned char low_now, unsigned char *low_cnt, unsigned char *ant, unsigned char *deb) {
+    if (*deb > 0) (*deb)--;
+    if (low_now) {
+        if (*low_cnt < 2) (*low_cnt)++;
+        if (*low_cnt == 2 && *ant == 1 && *deb == 0) {
+            *deb = 15;
+            *ant = 0;
+            return 1U;
+        }
+    } else {
+        *low_cnt = 0;
+        *ant = 1;
+    }
+    return 0U;
 }
 
 // ===================== 7. MAIN =====================
@@ -1103,67 +992,29 @@ void main(void) {
 
         // Botones de pasillo Elevador_v2 con antirrebote NO bloqueante (2 muestras = 20 ms + 150 ms bloqueo):
         // RB4 (izq, R6) = SUBIR | RB3 (der, R7) = BAJAR
-        if (deb_subir > 0) deb_subir--;
-        if (PORTBbits.RB4 == 0) {
-            if (subir_low < 2) subir_low++;
-            if (subir_low == 2 && subir_ant == 1 && deb_subir == 0) {
-                llamar_pasillo(SUBIENDO);
-                deb_subir = 15;
-                subir_ant = 0;
-            }
-        } else {
-            subir_low = 0;
-            subir_ant = 1;
-        }
+        if (leer_boton(PORTBbits.RB4 == 0, &subir_low, &subir_ant, &deb_subir)) llamar_pasillo(SUBIENDO);
+        if (leer_boton(PORTBbits.RB3 == 0, &bajar_low, &bajar_ant, &deb_bajar)) llamar_pasillo(BAJANDO);
 
-        if (deb_bajar > 0) deb_bajar--;
-        if (PORTBbits.RB3 == 0) {
-            if (bajar_low < 2) bajar_low++;
-            if (bajar_low == 2 && bajar_ant == 1 && deb_bajar == 0) {
-                llamar_pasillo(BAJANDO);
-                deb_bajar = 15;
-                bajar_ant = 0;
-            }
-        } else {
-            bajar_low = 0;
-            bajar_ant = 1;
-        }
-
-        // Ciclo de 10 ms con bombeo continuo UART y generador de tonos amigables en RB5
+        // Ciclo de 10 ms con bombeo continuo UART y tono pasivo en RB5
         for (int ms = 0; ms < 10; ms++) {
             UART_PumpTx();
             UART_ProcessRx();
-#if BUZZER_PASIVO
-            // Pasos de ~100 us (10 por ms): tonos musicales suaves (833 Hz / 625 Hz / 416 Hz)
             for (unsigned char t100 = 0; t100 < 10; t100++) {
                 if (buzz_half > 0) {
-                    if (++buzz_cnt >= buzz_half) {
-                        buzz_cnt = 0;
-                        LATBbits.LATB5 = !LATBbits.LATB5;
-                    }
+                    if (++buzz_cnt >= buzz_half) { buzz_cnt = 0; LATBbits.LATB5 = !LATBbits.LATB5; }
                 } else {
-                    LATBbits.LATB5 = 0;
-                    buzz_cnt = 0;
+                    LATBbits.LATB5 = 0; buzz_cnt = 0;
                 }
                 __delay_us(90);
                 if (t100 == 4) UART_PumpTx();
             }
-#else
-            __delay_us(500);
-            UART_PumpTx();
-            __delay_us(500);
-#endif
         }
 
         actualizar_todo();
         if (++cont_uart >= 25) {
             cont_uart = 0;
             UART_EnviarEstado();
-            if (prev_l2[0] != '\0' && UART_TxFree() >= 22U) {
-                UART_PutStr("L,");
-                UART_PutStr(prev_l2);
-                UART_PutStr("\r\n");
-            }
+            if (prev_l2[0] != '\0') UART_EmitLcd(prev_l2);
         }
     }
 }
