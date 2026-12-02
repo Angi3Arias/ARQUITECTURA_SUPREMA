@@ -207,9 +207,6 @@ class InterfazElevadorApp:
         self.port_var = tk.StringVar(value="")
         self.baud_var = tk.StringVar(value="9600")
         self.num_floors = tk.IntVar(value=12)
-        self.quick_floor_var = tk.IntVar(value=5)
-        self.dest_floor_var = tk.IntVar(value=9)
-        self.always_on_top = tk.BooleanVar(value=False)
 
         # Cola serializada UART y debounce de cambio de pisos
         self.tx_queue = deque()
@@ -258,8 +255,8 @@ class InterfazElevadorApp:
             "dir": "",
             "chosen": None,
             "costs": [0.0, 0.0, 0.0],
-            "reasons": ["En reposo", "En reposo", "En reposo"],
-            "summary": "En espera de la primera llamada de pasillo...",
+            "reasons": ["Libre", "Libre", "Libre"],
+            "summary": "Sin llamadas aún",
         }
 
         # Motor local de simulacion y estado del teclado 4x4
@@ -280,8 +277,8 @@ class InterfazElevadorApp:
         self._build_ui()
         self._refresh_ports()
         self._sync_spinbox_limits()
-        self._log_uart("Listo en modo SIMULACIÓN. Ve a la pestaña 'Conexión PIC' para enlazar tu CH340 o Proteus.")
-        self._log_flow("info", "Sistema listo (12 pisos, 3 elevadores, LOOK colectivo).")
+        self._log_uart("Modo simulación listo. Elige puerto COM para conectar.")
+        self._log_flow("info", "Sistema listo (12 pisos · 3 elevadores).")
         self._apply_responsive_layout(980, 660)
         self._draw_all_initial()
         self._tick()
@@ -341,14 +338,6 @@ class InterfazElevadorApp:
         ctrl = tk.Frame(self.top_bar, bg=PAL["bg_header"])
         ctrl.pack(side="right", padx=8)
 
-        self.btn_pin = tk.Button(
-            ctrl, text="📌", command=self._toggle_pin, width=3,
-            bg=PAL["btn_bg"], fg="#f2f4f3", activebackground=PAL["btn_hover"],
-            activeforeground="#fff", relief="flat", font=("Segoe UI", 9),
-            pady=2, cursor="hand2"
-        )
-        self.btn_pin.pack(side="right", padx=(4, 0))
-
         self.btn_theme = tk.Button(
             ctrl, text="☀ Día", command=self._toggle_theme,
             bg=PAL["btn_bg"], fg="#f2f4f3", activebackground=PAL["btn_hover"],
@@ -358,10 +347,10 @@ class InterfazElevadorApp:
         self.btn_theme.pack(side="right", padx=(4, 0))
 
         tk.Button(
-            ctrl, text="⟲", command=self._reset_system, width=3,
+            ctrl, text="↻", command=self._reset_system, width=3,
             bg=PAL["btn_bg"], fg="#f2f4f3", activebackground=PAL["btn_hover"],
-            activeforeground="#fff", relief="flat", font=("Segoe UI", 9, "bold"),
-            pady=2, cursor="hand2"
+            activeforeground="#fff", relief="flat", font=("Segoe UI", 11, "bold"),
+            pady=0, cursor="hand2"
         ).pack(side="right", padx=(4, 0))
 
         self.lbl_conn_pill = tk.Label(
@@ -409,18 +398,11 @@ class InterfazElevadorApp:
             highlightbackground=PAL["border"], highlightthickness=1
         )
 
-        hdr_t = tk.Frame(self.tower_frame, bg=PAL["bg_panel"])
-        hdr_t.pack(fill="x", padx=10, pady=(6, 2))
-        self.lbl_tower_hdr = tk.Label(
-            hdr_t, text="EDIFICIO EN VIVO", font=("Segoe UI", 9, "bold"),
-            fg=PAL["txt_title"], bg=PAL["bg_panel"]
-        )
-        self.lbl_tower_hdr.pack(side="left")
         self.lbl_emg_banner = tk.Label(
-            hdr_t, text="", font=("Consolas", 8, "bold"),
+            self.tower_frame, text="", font=("Consolas", 8, "bold"),
             fg=PAL["red"], bg=PAL["bg_panel"]
         )
-        self.lbl_emg_banner.pack(side="right")
+        self.lbl_emg_banner.pack(anchor="e", padx=10, pady=(4, 0))
 
         self.bld_canvas = tk.Canvas(self.tower_frame, bg=PAL["bg_canvas"], highlightthickness=0)
         self.bld_canvas.pack(fill="both", expand=True, padx=8, pady=(0, 4))
@@ -441,9 +423,9 @@ class InterfazElevadorApp:
         self.notebook = ttk.Notebook(self.side_frame, style="Clean.TNotebook")
         self.notebook.pack(fill="both", expand=True, padx=4, pady=4)
 
-        # ---- PESTAÑA 1: COLAS Y FLUJO ----
+        # ---- PESTAÑA 1: COLAS ----
         tab_q = tk.Frame(self.notebook, bg=PAL["bg_panel"])
-        self.notebook.add(tab_q, text="  Colas y Flujo  ")
+        self.notebook.add(tab_q, text=" Colas ")
 
         kpi = tk.Frame(tab_q, bg=PAL["bg_card"], padx=6, pady=5,
                        highlightbackground=PAL["border"], highlightthickness=1)
@@ -484,11 +466,11 @@ class InterfazElevadorApp:
         self.flow_text.tag_configure("emg",      foreground="#ff3b30")
         self.flow_text.tag_configure("info",     foreground="#9eb2d6")
 
-        # ---- PESTAÑA 2: ALGORITMO LOOK ----
+        # ---- PESTAÑA 2: LOOK ----
         tab_a = tk.Frame(self.notebook, bg=PAL["bg_panel"])
-        self.notebook.add(tab_a, text="  Algoritmo LOOK  ")
+        self.notebook.add(tab_a, text=" LOOK ")
 
-        tk.Label(tab_a, text="ETAPA ACTIVA", font=("Segoe UI", 8, "bold"),
+        tk.Label(tab_a, text="ETAPA", font=("Segoe UI", 8, "bold"),
                  fg=PAL["txt_sub"], bg=PAL["bg_panel"]).pack(anchor="w", padx=8, pady=(8, 3))
         self.algo_stage_canvas = tk.Canvas(
             tab_a, height=46, bg=PAL["bg_canvas"],
@@ -497,7 +479,7 @@ class InterfazElevadorApp:
         self.algo_stage_canvas.pack(fill="x", padx=6, pady=(0, 8))
         self.algo_stage_canvas.bind("<Configure>", lambda _e: self._draw_algo_panel())
 
-        tk.Label(tab_a, text="EVALUACIÓN DE COSTO (DESPACHO ÓPTIMO)", font=("Segoe UI", 8, "bold"),
+        tk.Label(tab_a, text="COSTO POR ELEVADOR", font=("Segoe UI", 8, "bold"),
                  fg=PAL["txt_sub"], bg=PAL["bg_panel"]).pack(anchor="w", padx=8, pady=(0, 3))
         self.algo_cost_canvas = tk.Canvas(
             tab_a, height=112, bg=PAL["bg_canvas"],
@@ -506,7 +488,7 @@ class InterfazElevadorApp:
         self.algo_cost_canvas.pack(fill="x", padx=6, pady=(0, 8))
         self.algo_cost_canvas.bind("<Configure>", lambda _e: self._draw_algo_panel())
 
-        tk.Label(tab_a, text="REGLA LOOK POR ELEVADOR", font=("Segoe UI", 8, "bold"),
+        tk.Label(tab_a, text="ESTADO ACTUAL", font=("Segoe UI", 8, "bold"),
                  fg=PAL["txt_sub"], bg=PAL["bg_panel"]).pack(anchor="w", padx=8, pady=(0, 3))
         rules_wrap = tk.Frame(tab_a, bg=PAL["bg_log"],
                               highlightbackground=PAL["border"], highlightthickness=1)
@@ -521,9 +503,9 @@ class InterfazElevadorApp:
         self.algo_rules_box.tag_configure("e_open", foreground="#ffd000")
         self.algo_rules_box.tag_configure("e_idle", foreground="#8fa3c7")
 
-        # ---- PESTAÑA 3: TECLADO 4x4 Y CONTROL (CON SCROLL AUTOMATICO) ----
+        # ---- PESTAÑA 3: TECLADO ----
         tab_c_outer = tk.Frame(self.notebook, bg=PAL["bg_panel"])
-        self.notebook.add(tab_c_outer, text="  Teclado  ")
+        self.notebook.add(tab_c_outer, text=" Teclado ")
 
         self.ctl_canvas = tk.Canvas(tab_c_outer, bg=PAL["bg_panel"], highlightthickness=0, bd=0)
         self.ctl_scroll = ttk.Scrollbar(tab_c_outer, orient="vertical", command=self.ctl_canvas.yview)
@@ -548,7 +530,7 @@ class InterfazElevadorApp:
         )
 
         # Tarjeta: LCD Espejo 16x2
-        c_lcd = self._make_card(tab_c, "LCD 16x2 (ESPEJO EN VIVO)")
+        c_lcd = self._make_card(tab_c, "PANTALLA LCD")
         lcd_scr = tk.Frame(c_lcd, bg="#9be04a", padx=8, pady=5,
                            highlightbackground="#1f6f3d", highlightthickness=2)
         lcd_scr.pack(fill="x")
@@ -559,18 +541,18 @@ class InterfazElevadorApp:
                                  fg="#152b07", bg="#9be04a", anchor="w")
         self.lbl_lcd2.pack(fill="x")
 
-        # Tarjeta: Botones de pasillo (RB4 / RB3) + Teclado 4x4 completo
-        c_kp = self._make_card(tab_c, "TECLADO 4x4 Y BOTONES DE PASILLO")
+        # Tarjeta: Botones de pasillo + Teclado 4x4
+        c_kp = self._make_card(tab_c, "CONTROL")
 
         row_phys = tk.Frame(c_kp, bg=PAL["bg_card"])
         row_phys.pack(fill="x", pady=(0, 6))
         tk.Button(
-            row_phys, text="▲ SUBIR (RB4)", command=lambda: self._press_hall_btn("U"),
+            row_phys, text="▲ SUBIR", command=lambda: self._press_hall_btn("U"),
             bg=PAL["btn_green"], fg="#fff", activebackground="#278a53", activeforeground="#fff",
             font=("Segoe UI", 8, "bold"), relief="flat", pady=6, cursor="hand2"
         ).pack(side="left", expand=True, fill="x", padx=(0, 4))
         tk.Button(
-            row_phys, text="▼ BAJAR (RB3)", command=lambda: self._press_hall_btn("D"),
+            row_phys, text="▼ BAJAR", command=lambda: self._press_hall_btn("D"),
             bg=PAL["btn_red"], fg="#fff", activebackground="#ba3435", activeforeground="#fff",
             font=("Segoe UI", 8, "bold"), relief="flat", pady=6, cursor="hand2"
         ).pack(side="left", expand=True, fill="x")
@@ -578,10 +560,10 @@ class InterfazElevadorApp:
         kp_grid = tk.Frame(c_kp, bg=PAL["bg_card"])
         kp_grid.pack(fill="x", pady=(0, 4))
         kp_layout = [
-            [("1", "1", PAL["btn_bg"]), ("2", "2", PAL["btn_bg"]), ("3", "3", PAL["btn_bg"]), ("A\nSel.Piso", "A", PAL["btn_blue"])],
-            [("4", "4", PAL["btn_bg"]), ("5", "5", PAL["btn_bg"]), ("6", "6", PAL["btn_bg"]), ("B\nAbrir",    "B", PAL["btn_blue"])],
-            [("7", "7", PAL["btn_bg"]), ("8", "8", PAL["btn_bg"]), ("9", "9", PAL["btn_bg"]), ("C\nCerrar",   "C", PAL["btn_blue"])],
-            [("*\nEMERG.", "*", PAL["btn_emg"]), ("0", "0", PAL["btn_bg"]), ("#\nOK", "#", PAL["btn_green"]), ("D\nBorrar", "D", PAL["btn_amber"])],
+            [("1", "1", PAL["btn_bg"]), ("2", "2", PAL["btn_bg"]), ("3", "3", PAL["btn_bg"]), ("A\nPiso",   "A", PAL["btn_blue"])],
+            [("4", "4", PAL["btn_bg"]), ("5", "5", PAL["btn_bg"]), ("6", "6", PAL["btn_bg"]), ("B\nAbrir",  "B", PAL["btn_blue"])],
+            [("7", "7", PAL["btn_bg"]), ("8", "8", PAL["btn_bg"]), ("9", "9", PAL["btn_bg"]), ("C\nCerrar", "C", PAL["btn_blue"])],
+            [("*\nParo", "*", PAL["btn_emg"]), ("0", "0", PAL["btn_bg"]), ("#\nOK", "#", PAL["btn_green"]), ("D\nBorrar", "D", PAL["btn_amber"])],
         ]
         for r_idx, row_keys in enumerate(kp_layout):
             kp_grid.rowconfigure(r_idx, weight=1)
@@ -594,58 +576,25 @@ class InterfazElevadorApp:
                 ).grid(row=r_idx, column=c_idx, sticky="nsew", padx=2, pady=2)
 
         tk.Label(
-            c_kp, text="Flujo: A → piso → # → SUBIR/BAJAR  |  Puerta abierta: piso → #",
+            c_kp, text="A → piso → # → SUBIR/BAJAR",
             font=("Segoe UI", 7), fg=PAL["txt_sub"], bg=PAL["bg_card"]
-        ).pack(anchor="w", pady=(2, 0))
+        ).pack(anchor="center", pady=(3, 0))
 
-        # Tarjeta: Accesos rapidos de prueba
-        c_ctl = self._make_card(tab_c, "ACCESOS RÁPIDOS")
-        row_h = tk.Frame(c_ctl, bg=PAL["bg_card"])
-        row_h.pack(fill="x", pady=(0, 5))
-        tk.Label(row_h, text="Piso:", font=("Segoe UI", 8, "bold"),
-                 fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(side="left")
-        self.sp_hall = tk.Spinbox(
-            row_h, from_=1, to=12, width=3, textvariable=self.quick_floor_var,
-            font=("Consolas", 9, "bold"), bg=PAL["bg_log"], fg="#fff",
-            buttonbackground=PAL["border"], relief="flat"
+        # Boton de rafaga: agrega +5 peticiones aleatorias cada clic
+        c_burst = tk.Frame(
+            tab_c, bg=PAL["bg_card"], padx=8, pady=7,
+            highlightbackground=PAL["border"], highlightthickness=1
         )
-        self.sp_hall.pack(side="left", padx=(4, 6))
+        c_burst.pack(fill="x", padx=6, pady=(6, 6))
         tk.Button(
-            row_h, text="▲ SUBIR", command=lambda: self._send_hall_call("U"),
-            bg=PAL["btn_green"], fg="#fff", font=("Segoe UI", 8, "bold"),
-            relief="flat", pady=4, cursor="hand2"
-        ).pack(side="left", expand=True, fill="x", padx=(0, 4))
-        tk.Button(
-            row_h, text="▼ BAJAR", command=lambda: self._send_hall_call("D"),
-            bg=PAL["btn_red"], fg="#fff", font=("Segoe UI", 8, "bold"),
-            relief="flat", pady=4, cursor="hand2"
-        ).pack(side="left", expand=True, fill="x")
-
-        row_d = tk.Frame(c_ctl, bg=PAL["bg_card"])
-        row_d.pack(fill="x", pady=(0, 5))
-        tk.Label(row_d, text="Dest:", font=("Segoe UI", 8, "bold"),
-                 fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(side="left")
-        self.sp_dest = tk.Spinbox(
-            row_d, from_=1, to=12, width=3, textvariable=self.dest_floor_var,
-            font=("Consolas", 9, "bold"), bg=PAL["bg_log"], fg="#fff",
-            buttonbackground=PAL["border"], relief="flat"
-        )
-        self.sp_dest.pack(side="left", padx=(4, 6))
-        tk.Button(
-            row_d, text="● ENCOLAR DESTINO", command=self._send_cabin_dest,
-            bg="#1a6a85", fg="#fff", font=("Segoe UI", 8, "bold"),
-            relief="flat", pady=4, cursor="hand2"
-        ).pack(side="left", expand=True, fill="x")
-
-        tk.Button(
-            c_ctl, text="⚡ RÁFAGA DE 6 PETICIONES", command=self._burst_test,
+            c_burst, text="⚡ +5 peticiones aleatorias", command=self._burst_test,
             bg="#3b2f63", fg="#e6dcff", activebackground="#52418a", activeforeground="#fff",
-            font=("Segoe UI", 8, "bold"), relief="flat", pady=4, cursor="hand2"
+            font=("Segoe UI", 8, "bold"), relief="flat", pady=5, cursor="hand2"
         ).pack(fill="x")
 
-        # ---- PESTAÑA 4: CONEXION PIC (SECCION DEDICADA Y CLARA) ----
+        # ---- PESTAÑA 4: CONEXION ----
         tab_p_outer = tk.Frame(self.notebook, bg=PAL["bg_panel"])
-        self.notebook.add(tab_p_outer, text="  Conexión PIC  ")
+        self.notebook.add(tab_p_outer, text=" Conexión ")
 
         self.pic_canvas = tk.Canvas(tab_p_outer, bg=PAL["bg_panel"], highlightthickness=0, bd=0)
         self.pic_scroll = ttk.Scrollbar(tab_p_outer, orient="vertical", command=self.pic_canvas.yview)
@@ -669,18 +618,18 @@ class InterfazElevadorApp:
             lambda e: (self.pic_canvas.itemconfig(self._pic_win_id, width=e.width), _sync_pic_scroll())
         )
 
-        # Tarjeta: Estado y enlace UART
-        c_uart = self._make_card(tab_p, "CONEXIÓN CON PIC18F4550 (UART 9600 bps)")
+        # Tarjeta: Enlace UART
+        c_uart = self._make_card(tab_p, "CONEXIÓN PIC (9600 bps)")
 
         self.lbl_conn_banner = tk.Label(
-            c_uart, text="● MODO SIMULACIÓN LOCAL (Sin hardware conectado)",
+            c_uart, text="● Simulación local",
             font=("Segoe UI", 8, "bold"), fg=PAL["yellow"], bg="#242112",
-            padx=8, pady=6, anchor="w"
+            padx=8, pady=5, anchor="w"
         )
         self.lbl_conn_banner.pack(fill="x", pady=(0, 8))
 
-        tk.Label(c_uart, text="1. Selecciona el puerto COM de tu CH340 (físico) o COM2 (Proteus):",
-                 font=("Segoe UI", 8), fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(anchor="w", pady=(0, 4))
+        tk.Label(c_uart, text="Puerto COM:",
+                 font=("Segoe UI", 8), fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(anchor="w", pady=(0, 3))
 
         row_p = tk.Frame(c_uart, bg=PAL["bg_card"])
         row_p.pack(fill="x", pady=(0, 8))
@@ -688,23 +637,20 @@ class InterfazElevadorApp:
                                     width=22, style="Sim.TCombobox")
         self.cb_port.pack(side="left", fill="x", expand=True, padx=(0, 6))
         tk.Button(
-            row_p, text="Actualizar", command=self._refresh_ports,
+            row_p, text="↻", command=self._refresh_ports, width=3,
             bg=PAL["btn_bg"], fg="#fff", activebackground=PAL["btn_hover"], activeforeground="#fff",
-            relief="flat", font=("Segoe UI", 8, "bold"), padx=8, pady=3, cursor="hand2"
+            relief="flat", font=("Segoe UI", 10, "bold"), pady=0, cursor="hand2"
         ).pack(side="right")
 
-        tk.Label(c_uart, text="2. Conecta para sincronizar en vivo:",
-                 font=("Segoe UI", 8), fg=PAL["txt_soft"], bg=PAL["bg_card"]).pack(anchor="w", pady=(0, 4))
-
         self.btn_connect = tk.Button(
-            c_uart, text="CONECTAR AL PIC (9600 bps)", command=self._toggle_connect,
+            c_uart, text="CONECTAR", command=self._toggle_connect,
             bg=PAL["btn_green"], fg="#fff", activebackground="#278a53", activeforeground="#fff",
-            font=("Segoe UI", 9, "bold"), relief="flat", pady=7, cursor="hand2"
+            font=("Segoe UI", 9, "bold"), relief="flat", pady=6, cursor="hand2"
         )
         self.btn_connect.pack(fill="x", pady=(0, 5))
 
         tk.Button(
-            c_uart, text="Volver a Modo Simulación Local (sin PIC)", command=self._use_sim_mode,
+            c_uart, text="Modo Simulación", command=self._use_sim_mode,
             bg=PAL["btn_bg"], fg=PAL["txt_soft"], activebackground=PAL["btn_hover"], activeforeground="#fff",
             font=("Segoe UI", 8), relief="flat", pady=4, cursor="hand2"
         ).pack(fill="x")
@@ -712,34 +658,28 @@ class InterfazElevadorApp:
         if not HAS_SERIAL:
             warn = tk.Frame(c_uart, bg=PAL["bg_log"], highlightbackground=PAL["border"], highlightthickness=1)
             warn.pack(fill="x", pady=(6, 0))
-            tk.Label(warn, text="pyserial no instalado", font=("Segoe UI", 8),
+            tk.Label(warn, text="Falta pyserial", font=("Segoe UI", 8),
                      fg=PAL["orange"], bg=PAL["bg_log"]).pack(side="left", padx=6, pady=3)
             tk.Button(warn, text="Instalar", command=self._install_pyserial,
                       bg=PAL["bg_log"], fg=PAL["cyan"], relief="flat",
                       font=("Segoe UI", 8, "bold", "underline"), cursor="hand2").pack(side="right", padx=6)
 
-        # Tarjeta: Guia rapida de cableado
-        c_help = self._make_card(tab_p, "GUÍA RÁPIDA DE CONEXIÓN")
+        # Tarjeta: Referencia minima de pines
+        c_help = self._make_card(tab_p, "PINES")
         help_txt = (
-            "• En FÍSICO (módulo USB-TTL CH340):\n"
-            "   1) Pon el puente amarillo uniendo 5V ↔ VCC en el CH340.\n"
-            "   2) RXD (CH340) → Pin 25 (RC6/TX) del PIC18F4550.\n"
-            "   3) TXD (CH340) → Pin 26 (RC7/RX) del PIC18F4550.\n"
-            "   4) GND (CH340) → Riel azul GND del protoboard.\n"
-            "   5) Pulsa 'Actualizar', elige 'COMx — CH340' y Conectar.\n\n"
-            "• En PROTEUS (COMPIM):\n"
-            "   COMPIM en COM1 (9600 bps) y aquí elige COM2."
+            "CH340:  RXD→25 · TXD→26 · GND→GND · 5V↔VCC\n"
+            "Proteus: COMPIM COM1 ↔ aquí COM2"
         )
         tk.Label(
-            c_help, text=help_txt, font=("Segoe UI", 8), fg=PAL["txt_soft"],
+            c_help, text=help_txt, font=("Consolas", 8), fg=PAL["txt_soft"],
             bg=PAL["bg_card"], justify="left", anchor="w"
         ).pack(fill="x")
 
         # Tarjeta: Log UART compacto
-        c_log = self._make_card(tab_p, "REGISTRO SERIAL UART")
+        c_log = self._make_card(tab_p, "REGISTRO")
         self.uart_log = tk.Text(
             c_log, bg=PAL["bg_log"], fg=PAL["txt_soft"], font=("Consolas", 8),
-            relief="flat", state="disabled", height=7, wrap="word"
+            relief="flat", state="disabled", height=6, wrap="word"
         )
         self.uart_log.pack(fill="x")
 
@@ -881,18 +821,6 @@ class InterfazElevadorApp:
         self._invalidate_views()
         self._draw_all_initial()
 
-    def _toggle_pin(self):
-        val = not self.always_on_top.get()
-        self.always_on_top.set(val)
-        try:
-            self.root.attributes("-topmost", val)
-        except Exception:
-            pass
-        self.btn_pin.configure(
-            bg=PAL["btn_blue"] if val else PAL["btn_bg"],
-            fg="#ffffff" if val else PAL["txt_sub"],
-        )
-
     def _draw_all_initial(self):
         self._draw_building()
         self._draw_legend()
@@ -931,10 +859,9 @@ class InterfazElevadorApp:
         self.total_enqueued += 1
         self.lane_flash[elev] = ("+ENC", time.time() + 1.3)
 
-        kind_txt = "SUBIR ▲" if kind == "U" else ("BAJAR ▼" if kind == "D" else "DEST ●")
-        cola_txt = self._format_elev_queue(elev)
+        kind_txt = "▲" if kind == "U" else ("▼" if kind == "D" else "●")
         tag = "enq_hall" if kind in ("U", "D") else "enq_cab"
-        self._log_flow(tag, f"+ ENCOLAR #{item.req_id} P{floor:02d} ({kind_txt}) → E{elev + 1}  [{cola_txt}]")
+        self._log_flow(tag, f"+ #{item.req_id} P{floor:02d} {kind_txt} → E{elev + 1}")
         self._set_algo_stage(3, 1.8)
         self._invalidate_views()
         return item
@@ -953,8 +880,7 @@ class InterfazElevadorApp:
             self.total_dequeued += len(removed)
             self.lane_flash[elev] = ("-DES", time.time() + 1.3)
             ids = ",".join(f"#{r.req_id}" for r in removed)
-            extra = f" · {detail}" if detail else ""
-            self._log_flow("deq", f"- DESENCOLAR {ids} P{floor:02d} en E{elev + 1}{extra}")
+            self._log_flow("deq", f"✓ {ids} P{floor:02d} atendida (E{elev + 1})")
             self._set_algo_stage(5, 2.0)
             self._invalidate_views()
 
@@ -1007,12 +933,6 @@ class InterfazElevadorApp:
     def _sync_spinbox_limits(self):
         n = self.num_floors.get()
         self.lbl_n_top.configure(text=f"{n:02d}")
-        self.sp_hall.configure(to=n)
-        self.sp_dest.configure(to=n)
-        if self.quick_floor_var.get() > n:
-            self.quick_floor_var.set(n)
-        if self.dest_floor_var.get() > n:
-            self.dest_floor_var.set(n)
 
     def _elevators_busy(self) -> bool:
         if self.emergency:
@@ -1174,10 +1094,10 @@ class InterfazElevadorApp:
         self.mode_var.set("SIMULACION")
         self._set_conn_pill("● SIM", PAL["yellow"], "#2b2714")
         self.lbl_conn_banner.configure(
-            text="● MODO SIMULACIÓN LOCAL (Sin hardware conectado)",
+            text="● Simulación local",
             fg=PAL["yellow"], bg="#242112"
         )
-        self._log_uart("Cambiado a Modo Simulación Local.")
+        self._log_uart("Modo simulación activo.")
 
     def _set_conn_pill(self, text: str, fg: str, bg: str):
         self.lbl_conn_pill.configure(text=text, fg=fg, bg=bg)
@@ -1212,11 +1132,11 @@ class InterfazElevadorApp:
             self.btn_connect.configure(text=f"DESCONECTAR ({port})", bg=PAL["btn_red"], activebackground="#ba3435")
             self._set_conn_pill(f"● {port}", PAL["green"], "#13361e")
             self.lbl_conn_banner.configure(
-                text=f"● CONECTADO AL PIC18F4550 ({port} @ 9600 bps)",
+                text=f"● Conectado ({port} · 9600 bps)",
                 fg=PAL["green"], bg="#13361e"
             )
-            self._log_uart(f"Conectado a {port} @ 9600 bps.")
-            self._log_flow("info", f"Conectado al PIC por {port} (9600 bps).")
+            self._log_uart(f"Conectado a {port}.")
+            self._log_flow("info", f"Conectado por {port}.")
         except Exception as ex:
             messagebox.showerror("Error de conexión", f"No se pudo abrir {port}:\n{ex}")
 
@@ -1229,13 +1149,13 @@ class InterfazElevadorApp:
         self.ser = None
         self.connected = False
         self.tx_queue.clear()
-        self.btn_connect.configure(text="CONECTAR AL PIC (9600 bps)", bg=PAL["btn_green"], activebackground="#278a53")
+        self.btn_connect.configure(text="CONECTAR", bg=PAL["btn_green"], activebackground="#278a53")
         self._set_conn_pill("● SIM", PAL["yellow"], "#2b2714")
         self.lbl_conn_banner.configure(
-            text="● DESCONECTADO — Modo Simulación Local",
+            text="● Simulación local",
             fg=PAL["yellow"], bg="#242112"
         )
-        self._log_uart("Puerto serial desconectado.")
+        self._log_uart("Desconectado.")
 
     # ===================== COMANDOS DE USUARIO Y TECLADO 4x4 =====================
     def _press_hall_btn(self, dir_c: str):
@@ -1316,8 +1236,8 @@ class InterfazElevadorApp:
         elif key.isdigit():
             if self.kp_mode == 1 or (self.kp_mode == 0 and w_e is not None):
                 self.kp_buf = key if len(self.kp_buf) >= 2 else (self.kp_buf + key)
-                if self.kp_mode == 0 and w_e is not None and w_e.boarding_count > 0:
-                    w_e.boarding_timer = 135
+                if self.kp_mode == 0 and w_e is not None:
+                    w_e.boarding_timer = 135 if w_e.boarding_count > 0 else 300
             elif self.kp_mode == 2:
                 self.last_status_msg = f"P{self.kp_floor:02d}: SUBIR/BAJAR"
             else:
@@ -1359,12 +1279,36 @@ class InterfazElevadorApp:
         if self.emergency:
             self._log_flow("emg", "! Emergencia activa: desactiva (*) primero.")
             return
-        pool = list(range(1, n + 1))
-        random.shuffle(pool)
-        chosen = pool[:min(6, len(pool))]
-        self._log_flow("info", f"⚡ Ráfaga ({len(chosen)} peticiones): {', '.join(f'P{f:02d}' for f in chosen)}")
-        for idx, fl in enumerate(chosen):
-            d = "U" if fl < n and (fl == 1 or random.random() < 0.5) else "D"
+        active_pairs = {(r.floor, r.kind) for r in self.active_requests if r.kind in ("U", "D")}
+        active_floors = {r.floor for r in self.active_requests if r.kind in ("U", "D")}
+
+        # Prioriza pisos libres primero; si ya hay muchos ocupados, agrega direcciones distintas
+        free_floors = [f for f in range(1, n + 1) if f not in active_floors]
+        random.shuffle(free_floors)
+        chosen: list[tuple[int, str]] = []
+        for fl in free_floors:
+            if len(chosen) >= 5:
+                break
+            d = "U" if fl == 1 else ("D" if fl == n else random.choice(("U", "D")))
+            chosen.append((fl, d))
+
+        if len(chosen) < 5:
+            extra_pairs = []
+            for fl in range(1, n + 1):
+                dirs = ("U",) if fl == 1 else (("D",) if fl == n else ("U", "D"))
+                for d in dirs:
+                    if (fl, d) not in active_pairs and (fl, d) not in chosen:
+                        extra_pairs.append((fl, d))
+            random.shuffle(extra_pairs)
+            chosen.extend(extra_pairs[: 5 - len(chosen)])
+
+        if not chosen:
+            self._log_flow("info", "⚡ Todos los pisos ya tienen peticiones activas.")
+            return
+
+        etq = ", ".join(f"P{f:02d}{'▲' if d == 'U' else '▼'}" for f, d in chosen)
+        self._log_flow("info", f"⚡ +{len(chosen)} aleatorias: {etq}")
+        for idx, (fl, d) in enumerate(chosen):
             self.root.after(idx * 150, lambda f=fl, dr=d: self._dispatch_burst_item(f, dr))
 
     def _dispatch_burst_item(self, fl: int, dr: str):
@@ -1402,7 +1346,7 @@ class InterfazElevadorApp:
             self.last_status_msg = "Listo (LOOK 3E)"
             self._sync_from_sim()
 
-        self._log_flow("info", "⟲ Sistema reiniciado.")
+        self._log_flow("info", "↻ Sistema reiniciado.")
         self._invalidate_views()
 
     # ===================== LECTURA Y PARSEO UART DEL PIC =====================
@@ -1427,10 +1371,10 @@ class InterfazElevadorApp:
         if line.startswith("S,") or line.startswith("E,"):
             self._rx_frames_count += 1
             if self._rx_frames_count == 1:
-                self._log_uart(f"RX <- Enlace confirmado con PIC18F4550 ({line[:28]}...)")
+                self._log_uart(f"RX <- Enlace activo ({self.ser.port})")
                 if self.connected and self.ser is not None:
                     self.lbl_conn_banner.configure(
-                        text=f"● ENLAZADO CON PIC18F4550 ({self.ser.port} · RX ACTIVO)",
+                        text=f"● Enlazado ({self.ser.port} · RX activo)",
                         fg=PAL["green"], bg="#dff2e6" if self.theme_name == "day" else "#13361e"
                     )
         if line.startswith("S,"):
@@ -1605,11 +1549,18 @@ class InterfazElevadorApp:
                 e.state = "I"
             return
 
-        if e.floor in stops and abs(e.pos - e.floor) < 0.08:
-            e.target = e.floor
-            return
-
         max_s, min_s = max(stops), min(stops)
+        if e.floor in stops and abs(e.pos - e.floor) < 0.08:
+            p_here = e.pickup_stops.get(e.floor, set())
+            serve_now = (
+                e.move_dir == ""
+                or e.floor in e.dest_stops
+                or (e.move_dir == "U" and ("U" in p_here or max_s == e.floor))
+                or (e.move_dir == "D" and ("D" in p_here or min_s == e.floor))
+            )
+            if serve_now:
+                e.target = e.floor
+                return
         if e.move_dir == "U":
             ahead = [
                 f for f in stops
@@ -1730,7 +1681,7 @@ class InterfazElevadorApp:
         if chosen.floor == user_floor and chosen.state in ("I", "O", "W"):
             chosen.state = "W"
             chosen.door_timer = 0
-            chosen.boarding_timer = 0
+            chosen.boarding_timer = 300
             chosen.boarding_count = 0
             if chosen_idx not in self.sim_wait_queue:
                 self.sim_wait_queue.append(chosen_idx)
@@ -1784,8 +1735,8 @@ class InterfazElevadorApp:
             if e.state in ("I", "O"):
                 e.state = "O"
                 e.door_timer = 65
-            elif e.state == "W" and e.boarding_timer > 0:
-                e.boarding_timer = 110
+            elif e.state == "W":
+                e.boarding_timer = 110 if e.boarding_count > 0 else 300
             self.last_status_msg = f"E{e.idx} Puerta ABIER."
             self._sync_from_sim()
 
@@ -1849,12 +1800,18 @@ class InterfazElevadorApp:
                 continue
 
             if e.state == "W":
-                if e.boarding_count > 0 and e.boarding_timer > 0:
+                if e.boarding_timer > 0:
                     e.boarding_timer -= 1
-                    e.door_open_pct = 1.0 if e.boarding_timer > 14 else max(0.0, e.boarding_timer / 14.0)
+                    if e.boarding_timer > 14:
+                        e.door_open_pct = min(1.0, e.door_open_pct + 0.08)
+                    else:
+                        e.door_open_pct = max(0.0, e.boarding_timer / 14.0)
                     if e.boarding_timer <= 0:
+                        was_active = (self._sim_current_waiting() is e)
                         if idx in self.sim_wait_queue:
                             self.sim_wait_queue.remove(idx)
+                        if was_active and self.kp_mode == 0:
+                            self.kp_buf = ""
                         e.boarding_count = 0
                         e.door_open_pct = 0.0
                         if e.has_stops:
@@ -1865,6 +1822,7 @@ class InterfazElevadorApp:
                             e.state = "I"
                             e.move_dir = ""
                             e.target = 0
+                            self.last_status_msg = f"E{e.idx} Puerta CERRA."
                 else:
                     e.door_open_pct = min(1.0, e.door_open_pct + 0.08)
                 continue
@@ -1922,13 +1880,21 @@ class InterfazElevadorApp:
                             e.move_dir = d_rem
                             self._register_dequeue(idx, dest, d_rem, "aborda")
 
+                    # Seguro anti-bucle: si llego sin consumir nada, atender lo pendiente en este piso
+                    if not had_dest and not had_pickup and p_dirs:
+                        for d_rem in list(p_dirs):
+                            p_dirs.discard(d_rem)
+                            had_pickup = True
+                            e.move_dir = d_rem
+                            self._register_dequeue(idx, dest, d_rem, "aborda")
+
                     if not p_dirs and dest in e.pickup_stops:
                         e.pickup_stops.pop(dest, None)
 
                     if had_pickup:
                         e.state = "W"
                         e.boarding_count = 0
-                        e.boarding_timer = 0
+                        e.boarding_timer = 300
                         if idx not in self.sim_wait_queue:
                             self.sim_wait_queue.append(idx)
                         self.last_status_msg = f"E{e.idx} P{dest:02d} Abierto"
@@ -2077,30 +2043,20 @@ class InterfazElevadorApp:
         h = max(24, c.winfo_height())
         ym = h / 2.0
 
-        x = 8
-        c.create_text(x, ym, text="Pasillo:", fill=PAL["txt_sub"], font=("Segoe UI", 7, "bold"), anchor="w")
-        x += 40
-        for rk in range(4):
-            col, _, wd = ring_tone("U", rk, 4)
-            c.create_oval(x - 4.5, ym - 4.5, x + 4.5, ym + 4.5, outline=col, width=max(1.2, wd * 0.8))
-            x += 13
+        x = 12
+        col_u, _, _ = ring_tone("U", 0, 4)
+        c.create_oval(x - 4.5, ym - 4.5, x + 4.5, ym + 4.5, outline=col_u, width=2.2)
+        c.create_text(x + 9, ym, text="Pasillo", fill=PAL["txt_sub"], font=("Segoe UI", 8, "bold"), anchor="w")
 
-        x += 8
-        c.create_text(x, ym, text="Destino:", fill=PAL["txt_sub"], font=("Segoe UI", 7, "bold"), anchor="w")
-        x += 44
-        for rk in range(4):
-            col, _, wd = ring_tone("C", rk, 4)
-            c.create_oval(x - 4, ym - 4, x + 4, ym + 4, outline=col, width=max(1.2, wd * 0.8))
-            x += 12
+        x += 72
+        col_c, _, _ = ring_tone("C", 0, 4)
+        c.create_oval(x - 4.5, ym - 4.5, x + 4.5, ym + 4.5, outline=col_c, width=2.2)
+        c.create_text(x + 9, ym, text="Destino", fill=PAL["txt_sub"], font=("Segoe UI", 8, "bold"), anchor="w")
 
-        if w >= 390:
-            c.create_text(x + 6, ym, text="(1º fuerte → suave)", fill=PAL["txt_dim"],
-                          font=("Segoe UI", 7), anchor="w")
-
-        if w >= 470:
-            c.create_rectangle(w - 92, ym - 4.5, w - 78, ym + 4.5, fill=PAL["cab_lit"], outline=PAL["yellow"], width=1)
-            c.create_text(w - 72, ym, text="Puerta abierta", fill=PAL["txt_sub"],
-                          font=("Segoe UI", 7), anchor="w")
+        if w >= 310:
+            x += 76
+            c.create_rectangle(x - 6, ym - 4.5, x + 6, ym + 4.5, fill=PAL["cab_lit"], outline=PAL["yellow"], width=1.2)
+            c.create_text(x + 11, ym, text="Puerta abierta", fill=PAL["txt_sub"], font=("Segoe UI", 8, "bold"), anchor="w")
 
     def _draw_building(self):
         c = self.bld_canvas
@@ -2173,7 +2129,7 @@ class InterfazElevadorApp:
             )
             lbl_st = st_long[st] if shaft_w >= 104 else st_short[st]
             c.create_text(cx, 12, text=f"E{idx + 1} P{self.floors[idx]:02d} {lbl_st}",
-                          fill=st_col, font=("Segoe UI", 8 if shaft_w >= 86 else 7, "bold"))
+                          fill=st_col, font=("Segoe UI", 8 if shaft_w >= 86 else 7, "bold"), anchor="center")
 
             # Mini LEDs fisicos integrados (Verde=Sube, Amarillo=Espera, Rojo=Baja/Emerg)
             g_on = (st == "U") and not self.emergency
@@ -2255,10 +2211,9 @@ class InterfazElevadorApp:
             c.create_rectangle(cab_x2 - 3 - door_w, cab_y1 + 2.5, cab_x2 - 3, cab_y2 - 2.5,
                                fill=PAL["cab_door"], outline=PAL["cab_door_bd"], width=1)
 
-            d_ch = self._dir_char_for(idx)
             lbl_sz = max(7, int(min(10, cab_h * 0.36)))
-            c.create_text(cx, (cab_y1 + cab_y2) / 2.0, text=f"E{idx + 1}{d_ch}",
-                          fill=PAL["cab_txt"], font=("Segoe UI", lbl_sz, "bold"))
+            c.create_text(cx, (cab_y1 + cab_y2) / 2.0, text=f"E{idx + 1}",
+                          fill=PAL["cab_txt"], font=("Segoe UI", lbl_sz, "bold"), anchor="center")
 
     def _draw_queue_lanes(self):
         c = self.queue_canvas
@@ -2285,7 +2240,7 @@ class InterfazElevadorApp:
             ordered = self._ordered_requests_for_elev(i)
             x = 36
             if not ordered:
-                c.create_text(x, ym, text="Cola vacía", fill=PAL["txt_dim"], font=("Consolas", 8), anchor="w")
+                c.create_text(x, ym, text="Libre", fill=PAL["txt_dim"], font=("Consolas", 8), anchor="w")
             else:
                 for pos_k, r in enumerate(ordered):
                     if x > w - 68:
@@ -2382,17 +2337,17 @@ class InterfazElevadorApp:
             st, fl, tgt = self.states[i], self.floors[i], self.targets[i]
             cnt = sum(1 for r in self.active_requests if r.elev == i)
             if st == "E":
-                rule, tag = "EMERGENCIA: detenido por '*'", "e_open"
+                rule, tag = "Emergencia (*)", "e_open"
             elif st == "U":
-                rule, tag = f"Barrido ▲ → P{tgt:02d} ({cnt} en cola)", "e_act"
+                rule, tag = f"Subiendo → P{tgt:02d} ({cnt})", "e_act"
             elif st == "D":
-                rule, tag = f"Barrido ▼ → P{tgt:02d} ({cnt} en cola)", "e_act"
+                rule, tag = f"Bajando → P{tgt:02d} ({cnt})", "e_act"
             elif st == "W":
-                rule, tag = f"Puerta ABIERTA: esperando destino ({cnt} pend.)", "e_open"
+                rule, tag = "Puerta abierta (espera destino)", "e_open"
             elif st == "O":
-                rule, tag = "Puerta ABIERTA: descenso de pasajero", "e_open"
+                rule, tag = "Puerta abierta (llegó)", "e_open"
             else:
-                rule, tag = "LIBRE: costo = distancia directa", "e_idle"
+                rule, tag = "Libre", "e_idle"
             tb.insert("end", f"E{i + 1} [P{fl:02d}] ", ("e_hdr",))
             tb.insert("end", rule + ("\n" if i < 2 else ""), (tag,))
         tb.configure(state="disabled")

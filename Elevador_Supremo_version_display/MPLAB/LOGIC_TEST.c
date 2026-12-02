@@ -27,6 +27,7 @@
 #define BUZZER_PASIVO   1
 #define T_POR_PISO      200     // 200 x 10ms = 2.0 s por piso
 #define T_ENCOLAR       450     // 450 x 10ms = 4.5 s ventana para encolar varios destinos
+#define T_ESPERA_IDLE   1000    // 1000 x 10ms = 10.0 s cierre automatico si nadie elige destino
 #define T_BAJAR_PASAJ   220     // 220 x 10ms = 2.2 s puerta abierta al llegar a destino
 #define T_PARPADEO      35      // 35  x 10ms = 350 ms parpadeo LED amarillo y emergencia
 
@@ -272,7 +273,7 @@ char puerta_nivel(int e) {
     int r;
     if (estado[e] == LIBRE || estado[e] == MOVIENDO) return '0';
     if (estado[e] == ESPERA_DEST) {
-        if (encolados[e] == 0 || reloj_puerta[e] > 45) return '9';
+        if (reloj_puerta[e] > 45) return '9';
         r = reloj_puerta[e] / 5;
         return dig(r > 9 ? 9 : r);
     }
@@ -417,8 +418,13 @@ void siguiente_objetivo(int e) {
         return;
     }
     if (paradas[e][piso[e]]) {
-        objetivo[e] = piso[e];
-        return;
+        unsigned char m = paradas[e][piso[e]];
+        if (direccion[e] == QUIETO || (m & BIT_DEST)
+            || (direccion[e] == SUBIENDO && ((m & BIT_UP) || max_p == piso[e]))
+            || (direccion[e] == BAJANDO  && ((m & BIT_DOWN) || min_p == piso[e]))) {
+            objetivo[e] = piso[e];
+            return;
+        }
     }
     if (direccion[e] == SUBIENDO) {
         for (p = piso[e] + 1; p <= num_pisos; p++) {
@@ -591,7 +597,7 @@ void llamar_pasillo_piso(int fl, int dir) {
 
     if (piso[mejor] == fl && estado[mejor] != MOVIENDO) {
         estado[mejor] = ESPERA_DEST;
-        reloj_puerta[mejor] = 0;
+        reloj_puerta[mejor] = T_ESPERA_IDLE;
         encolados[mejor] = 0;
         agregar_cola_espera(mejor);
         msg_elev(mejor, "E1 P00 Abierto  ", 4, fl);
@@ -670,7 +676,7 @@ void procesar_tecla(char k) {
         if (modo == 1 || (modo == 0 && w >= 0)) {
             if (buf_len >= 2) { buf[0] = k; buf[1] = '\0'; buf_len = 1; }
             else { buf[buf_len++] = k; buf[buf_len] = '\0'; }
-            if (modo == 0 && w >= 0 && encolados[w] > 0) reloj_puerta[w] = T_ENCOLAR;
+            if (modo == 0 && w >= 0) reloj_puerta[w] = (encolados[w] > 0) ? T_ENCOLAR : T_ESPERA_IDLE;
         } else if (modo == 2) msg_elev(-1, "P00: SUBIR/BAJAR", 1, piso_usr);
         else poner_msg("Presiona A: Piso");
         return;
@@ -695,7 +701,7 @@ void procesar_tecla(char k) {
         e = (elev_esperando() >= 0) ? elev_esperando() : elev_activo;
         if (estado[e] != MOVIENDO) {
             if (estado[e] == LIBRE || estado[e] == LLEGO) { estado[e] = LLEGO; reloj_puerta[e] = T_BAJAR_PASAJ; }
-            else if (reloj_puerta[e] > 0) reloj_puerta[e] = T_ENCOLAR;
+            else if (estado[e] == ESPERA_DEST) reloj_puerta[e] = (encolados[e] > 0) ? T_ENCOLAR : T_ESPERA_IDLE;
             msg_elev(e, "E1 Puerta ABIER.", -1, 0);
             UART_EnviarEstado();
         }
@@ -773,12 +779,28 @@ void atender_llegada(int e) {
         }
     }
 
+    // Seguro anti-bucle: si se detuvo aqui sin consumir nada, atender cualquier llamada pendiente en este piso
+    if (!had_dest && !had_pickup && paradas[e][fl]) {
+        if (paradas[e][fl] & BIT_UP) {
+            paradas[e][fl] &= (unsigned char)(~BIT_UP);
+            had_pickup = 1U;
+            direccion[e] = SUBIENDO;
+            UART_EmitDeq(e, fl, 'U');
+        }
+        if (paradas[e][fl] & BIT_DOWN) {
+            paradas[e][fl] &= (unsigned char)(~BIT_DOWN);
+            had_pickup = 1U;
+            if (!mas_arriba) direccion[e] = BAJANDO;
+            UART_EmitDeq(e, fl, 'D');
+        }
+    }
+
     objetivo[e] = 0;
     elev_activo = e;
 
     if (had_pickup) {
         estado[e] = ESPERA_DEST;
-        reloj_puerta[e] = 0;
+        reloj_puerta[e] = T_ESPERA_IDLE;
         encolados[e] = 0;
         agregar_cola_espera(e);
         msg_elev(e, "E1 P00 Abierto  ", 4, fl);
@@ -817,14 +839,17 @@ void actualizar_todo(void) {
                     UART_EnviarEstado();
                 }
             } else if (estado[e] == ESPERA_DEST) {
-                if (encolados[e] > 0 && reloj_puerta[e] > 0 && --reloj_puerta[e] == 0) {
+                if (reloj_puerta[e] > 0 && --reloj_puerta[e] == 0) {
+                    int era_activo = (elev_esperando() == e);
                     quitar_cola_espera(e);
+                    if (era_activo && modo == 0) { buf_len = 0; buf[0] = '\0'; }
                     encolados[e] = 0;
                     if (tiene_paradas(e)) {
                         estado[e] = MOVIENDO; reloj_piso[e] = 0; siguiente_objetivo(e);
                         msg_elev(e, "E1->Dest P00    ", 10, objetivo[e]);
                     } else {
                         estado[e] = LIBRE; direccion[e] = QUIETO;
+                        msg_elev(e, "E1 Puerta CERRA.", -1, 0);
                     }
                     UART_EnviarEstado();
                 }
