@@ -250,7 +250,7 @@ class InterfazElevadorApp:
         self._cap_alert_until = 0.0
         self._cap_alert_text = ""
         self.total_enqueued = 0
-        self.total_dequeued = 0
+        self.total_dequeued = 0 
         self.lane_flash = [("", 0.0), ("", 0.0), ("", 0.0)]
 
         # Visualizador del algoritmo LOOK
